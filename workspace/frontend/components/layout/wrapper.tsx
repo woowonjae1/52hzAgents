@@ -10,6 +10,7 @@ import { AgentProfilePanel } from '@/components/agents/agent-profile-panel';
 import { useWorkspace } from '@/lib/workspace-context';
 import { SettingsView } from '@/components/settings/settings-view';
 import { HomeDashboard } from '@/components/home/home-dashboard';
+import { ConnectAgentDialog } from '@/components/connect/connect-agent-dialog';
 
 import { NewThreadDialogHost } from '@/components/threads/new-thread-dialog-host';
 import { DropzoneOverlay } from '@/components/files/dropzone-overlay';
@@ -63,6 +64,7 @@ export function Wrapper() {
   return (
     <SessionMessagesProvider>
       <WrapperInner />
+      <ConnectAgentDialog />
     </SessionMessagesProvider>
   );
 }

@@ -117,14 +117,6 @@ export default function RootLayout({
         )}
       </head>
       <body className="bg-background text-foreground font-sans">
-        {/* Dark is the signature theme — the neutral ramp and the inverted
-            (light-fill/dark-text) buttons are designed on a dark ground, so
-            `defaultTheme` lands a first visit there and `enableSystem` is
-            dropped rather than inheriting the OS preference. There is no
-            `forcedTheme`: it pins the class and silently turns every
-            `setTheme()` into a no-op, which is what broke the light/dark
-            toggle — pass `defaultTheme` alone to pick a default the user can
-            still override. */}
         <ThemeProvider attribute="class" defaultTheme="dark" disableTransitionOnChange>
           <OpenAgentsAuthProvider>
             {children}

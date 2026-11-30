@@ -4,21 +4,13 @@ import * as React from 'react';
 import {
   FolderGit2,
   FileText,
-  BookOpen,
-  Clock,
   Folder,
   Copy,
   Check,
   ExternalLink,
   Sparkles,
-  Plus,
-  Trash2,
-  Play,
-  Pause,
-  AlertCircle,
   Save,
   CheckCircle2,
-  Calendar,
   Layers,
 } from 'lucide-react';
 import {
@@ -26,7 +18,6 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
-  DialogDescription,
 } from '@/components/ui/dialog';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { Hint } from '@/components/ui/hint';
@@ -38,9 +29,6 @@ import {
   getProjectName,
   getProjectInstructions,
   saveProjectInstructions,
-  getProjectCategory,
-  isKnowledgeForProject,
-  isRoutineForProject,
   INSTRUCTION_TEMPLATES,
 } from '@/lib/project-workspace';
 
@@ -50,7 +38,7 @@ export interface ProjectWorkspaceDialogProps {
   dir: string;
 }
 
-type TabType = 'instructions' | 'knowledge' | 'routines' | 'files';
+type TabType = 'instructions' | 'files';
 
 export function ProjectWorkspaceDialog({
   open,
@@ -59,15 +47,7 @@ export function ProjectWorkspaceDialog({
 }: ProjectWorkspaceDialogProps) {
   const {
     sessions,
-    knowledge,
-    createKnowledge,
-    deleteKnowledge,
-    routines,
-    toggleRoutine,
-    triggerRoutine,
-    createRoutine,
     setSessionOrchestration,
-    activeSessionIds,
   } = useWorkspace();
 
   const [activeTab, setActiveTab] = React.useState<TabType>('instructions');
@@ -78,29 +58,12 @@ export function ProjectWorkspaceDialog({
   const [hasUnsavedChanges, setHasUnsavedChanges] = React.useState(false);
   const [savingInstructions, setSavingInstructions] = React.useState(false);
 
-  // Knowledge State
-  const [showAddKnowledge, setShowAddKnowledge] = React.useState(false);
-  const [newKnowledgeTitle, setNewKnowledgeTitle] = React.useState('');
-  const [newKnowledgeContent, setNewKnowledgeContent] = React.useState('');
-  const [addingKnowledge, setAddingKnowledge] = React.useState(false);
-
-  // Routine State
-  const [showAddRoutine, setShowAddRoutine] = React.useState(false);
-  const [routineName, setRoutineName] = React.useState('');
-  const [routineMessage, setRoutineMessage] = React.useState('');
-  const [routineInterval, setRoutineInterval] = React.useState(60);
-  const [creatingRoutine, setCreatingRoutine] = React.useState(false);
-
   const projectName = React.useMemo(() => getProjectName(dir), [dir]);
 
   // Project Sessions
   const projectSessions = React.useMemo(() => {
     return sessions.filter((s) => s.workingDir === dir);
   }, [sessions, dir]);
-
-  const projectSessionIds = React.useMemo(() => {
-    return new Set(projectSessions.map((s) => s.sessionId));
-  }, [projectSessions]);
 
   // Load Instructions on open or dir change
   React.useEffect(() => {
@@ -159,88 +122,8 @@ export function ProjectWorkspaceDialog({
     }
   };
 
-  // Filtered Project Knowledge
-  const projectKnowledge = React.useMemo(() => {
-    return knowledge.filter((k) => isKnowledgeForProject(k, dir));
-  }, [knowledge, dir]);
-
-  const handleCreateKnowledge = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newKnowledgeTitle.trim() || !newKnowledgeContent.trim()) {
-      toast.error('Please enter both title and content');
-      return;
-    }
-    setAddingKnowledge(true);
-    try {
-      await createKnowledge({
-        title: newKnowledgeTitle.trim(),
-        content: newKnowledgeContent.trim(),
-        category: getProjectCategory(dir),
-        description: `Project knowledge for ${projectName} (${dir})`,
-      });
-      setNewKnowledgeTitle('');
-      setNewKnowledgeContent('');
-      setShowAddKnowledge(false);
-      toast.success('Knowledge document added to project');
-    } catch {
-      toast.error('Failed to create knowledge entry');
-    } finally {
-      setAddingKnowledge(false);
-    }
-  };
-
-  const handleDeleteKnowledge = async (id: string) => {
-    try {
-      await deleteKnowledge(id);
-      toast.success('Knowledge document removed');
-    } catch {
-      toast.error('Failed to delete knowledge document');
-    }
-  };
-
-  // Filtered Project Routines
-  const projectRoutines = React.useMemo(() => {
-    return routines.filter((r) => isRoutineForProject(r, dir, projectSessionIds));
-  }, [routines, dir, projectSessionIds]);
-
-  const handleCreateRoutine = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!routineName.trim() || !routineMessage.trim()) {
-      toast.error('Please enter name and instruction');
-      return;
-    }
-    setCreatingRoutine(true);
-    try {
-      await createRoutine({
-        name: routineName.trim(),
-        message: routineMessage.trim(),
-        source: 'user',
-        interval_minutes: routineInterval,
-        context: dir,
-      });
-      setRoutineName('');
-      setRoutineMessage('');
-      setShowAddRoutine(false);
-      toast.success('Project routine created');
-    } catch {
-      toast.error('Failed to create project routine');
-    } finally {
-      setCreatingRoutine(false);
-    }
-  };
-
   const tabOptions = [
     { value: 'instructions' as const, label: 'Instructions', icon: FileText },
-    {
-      value: 'knowledge' as const,
-      label: `Knowledge (${projectKnowledge.length})`,
-      icon: BookOpen,
-    },
-    {
-      value: 'routines' as const,
-      label: `Automations (${projectRoutines.length})`,
-      icon: Clock,
-    },
     { value: 'files' as const, label: 'Files', icon: Folder },
   ];
 
@@ -309,7 +192,6 @@ export function ProjectWorkspaceDialog({
 
         {/* Content Body */}
         <div className="flex-1 min-h-0 overflow-y-auto p-6 bg-surface0">
-          {/* TAB 1: INSTRUCTIONS */}
           {activeTab === 'instructions' && (
             <div className="space-y-4">
               <div className="flex items-center justify-between">
@@ -390,267 +272,6 @@ export function ProjectWorkspaceDialog({
             </div>
           )}
 
-          {/* TAB 2: KNOWLEDGE & MEMORY */}
-          {activeTab === 'knowledge' && (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
-                    <BookOpen className="size-4 text-primary" />
-                    Project Knowledge & Memory
-                  </h3>
-                  <p className="text-2xs text-muted-foreground mt-0.5">
-                    Technical documents, architecture specs, and long-term context stored for this project.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowAddKnowledge(!showAddKnowledge)}
-                  className="inline-flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-lg bg-surface2 hover:bg-surface3 border border-border text-foreground transition-colors"
-                >
-                  <Plus className="size-3.5 text-primary" />
-                  {showAddKnowledge ? 'Cancel' : 'Add Note'}
-                </button>
-              </div>
-
-              {/* Add Knowledge Form */}
-              {showAddKnowledge && (
-                <form
-                  onSubmit={handleCreateKnowledge}
-                  className="p-4 rounded-xl bg-surface1 border border-border/80 space-y-3"
-                >
-                  <h4 className="text-xs font-medium text-foreground">Add Project Knowledge</h4>
-                  <input
-                    type="text"
-                    value={newKnowledgeTitle}
-                    onChange={(e) => setNewKnowledgeTitle(e.target.value)}
-                    placeholder="Document title (e.g. Architecture Overview, API Spec)..."
-                    className="w-full px-3 py-1.5 rounded-lg bg-surface2 border border-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary"
-                  />
-                  <textarea
-                    value={newKnowledgeContent}
-                    onChange={(e) => setNewKnowledgeContent(e.target.value)}
-                    rows={4}
-                    placeholder="Markdown content, schema definitions, or domain notes..."
-                    className="w-full px-3 py-2 rounded-lg bg-surface2 border border-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary font-mono"
-                  />
-                  <div className="flex justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setShowAddKnowledge(false)}
-                      className="px-3 py-1 text-xs rounded-md text-muted-foreground hover:bg-surface2"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={addingKnowledge}
-                      className="px-3 py-1 text-xs font-medium rounded-md bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50"
-                    >
-                      {addingKnowledge ? 'Saving…' : 'Save to Project'}
-                    </button>
-                  </div>
-                </form>
-              )}
-
-              {/* Knowledge List */}
-              {projectKnowledge.length === 0 ? (
-                <div className="flex flex-col items-center justify-center p-8 rounded-xl border border-dashed border-border text-center">
-                  <BookOpen className="size-8 text-muted-foreground/40 mb-2" />
-                  <p className="text-xs font-medium text-foreground">No project memory yet</p>
-                  <p className="text-2xs text-muted-foreground mt-1 max-w-sm">
-                    Store project-specific architectural guidelines, APIs, or domain rules so agents can recall them during tasks.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setShowAddKnowledge(true)}
-                    className="mt-3 text-xs font-medium text-primary hover:underline inline-flex items-center gap-1"
-                  >
-                    <Plus className="size-3" /> Add first note
-                  </button>
-                </div>
-              ) : (
-                <div className="grid gap-2.5">
-                  {projectKnowledge.map((item) => (
-                    <div
-                      key={item.id}
-                      className="p-3.5 rounded-xl bg-surface1 border border-border/70 hover:border-border transition-colors flex items-start justify-between gap-3"
-                    >
-                      <div className="min-w-0 space-y-1">
-                        <h4 className="text-xs font-semibold text-foreground truncate">{item.title}</h4>
-                        <p className="text-2xs text-muted-foreground line-clamp-2 leading-relaxed">
-                          {item.description || 'Project knowledge note'}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteKnowledge(item.id)}
-                        className="p-1.5 rounded hover:bg-surface2 text-muted-foreground hover:text-status-danger transition-colors shrink-0"
-                        title="Delete note"
-                      >
-                        <Trash2 className="size-3.5" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* TAB 3: ROUTINES & AUTOMATIONS */}
-          {activeTab === 'routines' && (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
-                    <Clock className="size-4 text-primary" />
-                    Project Automations & Routines
-                  </h3>
-                  <p className="text-2xs text-muted-foreground mt-0.5">
-                    Scheduled routines and recurring background tasks scoped to this project workspace.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowAddRoutine(!showAddRoutine)}
-                  className="inline-flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-lg bg-surface2 hover:bg-surface3 border border-border text-foreground transition-colors"
-                >
-                  <Plus className="size-3.5 text-primary" />
-                  {showAddRoutine ? 'Cancel' : 'New Routine'}
-                </button>
-              </div>
-
-              {/* Add Routine Form */}
-              {showAddRoutine && (
-                <form
-                  onSubmit={handleCreateRoutine}
-                  className="p-4 rounded-xl bg-surface1 border border-border/80 space-y-3"
-                >
-                  <h4 className="text-xs font-medium text-foreground">Create Project Routine</h4>
-                  <input
-                    type="text"
-                    value={routineName}
-                    onChange={(e) => setRoutineName(e.target.value)}
-                    placeholder="Routine name (e.g. Daily Bug Triage, Hourly Build Check)..."
-                    className="w-full px-3 py-1.5 rounded-lg bg-surface2 border border-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary"
-                  />
-                  <textarea
-                    value={routineMessage}
-                    onChange={(e) => setRoutineMessage(e.target.value)}
-                    rows={3}
-                    placeholder="Agent instruction to execute periodically..."
-                    className="w-full px-3 py-2 rounded-lg bg-surface2 border border-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary"
-                  />
-                  <div className="flex items-center gap-2">
-                    <span className="text-2xs text-muted-foreground">Interval:</span>
-                    <select
-                      value={routineInterval}
-                      onChange={(e) => setRoutineInterval(Number(e.target.value))}
-                      className="px-2 py-1 rounded bg-surface2 border border-border text-xs text-foreground"
-                    >
-                      <option value={15}>Every 15 minutes</option>
-                      <option value={30}>Every 30 minutes</option>
-                      <option value={60}>Every hour</option>
-                      <option value={360}>Every 6 hours</option>
-                      <option value={1440}>Every 24 hours</option>
-                    </select>
-                  </div>
-                  <div className="flex justify-end gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => setShowAddRoutine(false)}
-                      className="px-3 py-1 text-xs rounded-md text-muted-foreground hover:bg-surface2"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={creatingRoutine}
-                      className="px-3 py-1 text-xs font-medium rounded-md bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50"
-                    >
-                      {creatingRoutine ? 'Creating…' : 'Create Routine'}
-                    </button>
-                  </div>
-                </form>
-              )}
-
-              {/* Routine List */}
-              {projectRoutines.length === 0 ? (
-                <div className="flex flex-col items-center justify-center p-8 rounded-xl border border-dashed border-border text-center">
-                  <Clock className="size-8 text-muted-foreground/40 mb-2" />
-                  <p className="text-xs font-medium text-foreground">No automations configured</p>
-                  <p className="text-2xs text-muted-foreground mt-1 max-w-sm">
-                    Automate code reviews, nightly test suites, or periodic health monitoring for this project.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setShowAddRoutine(true)}
-                    className="mt-3 text-xs font-medium text-primary hover:underline inline-flex items-center gap-1"
-                  >
-                    <Plus className="size-3" /> Schedule first routine
-                  </button>
-                </div>
-              ) : (
-                <div className="grid gap-2.5">
-                  {projectRoutines.map((routine) => {
-                    const isActive = routine.status === 'active';
-                    return (
-                      <div
-                        key={routine.id}
-                        className="p-3.5 rounded-xl bg-surface1 border border-border/70 flex items-center justify-between gap-3"
-                      >
-                        <div className="min-w-0 space-y-1">
-                          <div className="flex items-center gap-2">
-                            <span className="text-xs font-semibold text-foreground truncate">{routine.name}</span>
-                            <span
-                              className={cn(
-                                'text-[10px] font-mono px-1.5 py-0.5 rounded-sm capitalize',
-                                isActive ? 'bg-status-success/10 text-status-success' : 'bg-surface2 text-muted-foreground'
-                              )}
-                            >
-                              {routine.status}
-                            </span>
-                          </div>
-                          <p className="text-2xs text-muted-foreground truncate">{routine.message}</p>
-                          <div className="flex items-center gap-2 text-3xs text-muted-foreground font-mono">
-                            {routine.scheduleIntervalMinutes ? (
-                              <span>Every {routine.scheduleIntervalMinutes}m</span>
-                            ) : (
-                              <span>Daily at {String(routine.scheduleHour).padStart(2, '0')}:{String(routine.scheduleMinute).padStart(2, '0')}</span>
-                            )}
-                            {routine.runCount ? <span>• {routine.runCount} runs</span> : null}
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <Hint label="Trigger routine now">
-                            <button
-                              type="button"
-                              onClick={() => void triggerRoutine(routine.id)}
-                              className="p-1.5 rounded hover:bg-surface2 text-muted-foreground hover:text-foreground transition-colors"
-                            >
-                              <Play className="size-3.5 text-primary" />
-                            </button>
-                          </Hint>
-                          <Hint label={isActive ? 'Pause routine' : 'Resume routine'}>
-                            <button
-                              type="button"
-                              onClick={() => void toggleRoutine(routine.id)}
-                              className="p-1.5 rounded hover:bg-surface2 text-muted-foreground hover:text-foreground transition-colors"
-                            >
-                              {isActive ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
-                            </button>
-                          </Hint>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* TAB 4: FILES */}
           {activeTab === 'files' && (
             <div className="space-y-4">
               <div>

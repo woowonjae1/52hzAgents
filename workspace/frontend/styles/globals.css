@@ -934,70 +934,7 @@ html {
   --surface-sidebar-hover: var(--muted);
 }
 
-/*
-  NO `backdrop-filter` ON A DRAG REGION.
-
-  `.app-titlebar` and `.app-header` are the only two `-webkit-app-region: drag`
-  surfaces in this window — they are the whole reason the window can be moved,
-  since `titleBarStyle: 'hidden'` leaves no native caption bar to grab. A
-  `backdrop-filter` promotes its element into its own composited layer, and
-  Chromium collects app-region as rectangles from the LAYOUT tree; a promoted
-  layer is a long-standing way for those rectangles to stop being collected, at
-  which point the band paints perfectly and drags nothing, permanently.
-
-  That is a better explanation of "the window cannot be dragged, ever" than a
-  stale rect cache — a cache goes stale after a window event and recovers after
-  the next one, which is not what was being seen. The cache flip in
-  desktop-integration.tsx stays (it fixes a real, separate, intermittent case)
-  but it was never going to fix this one.
-
-  The MATERIAL is unaffected. These surfaces are translucent under Mica
-  (`--surface-sidebar` is an rgba there), and a translucent fill still
-  composites against the system backdrop without this property — Mica is doing
-  the blurring, the app was blurring what Mica had already blurred. The sidebar
-  BODY keeps its own blur below: it is not a drag region, so it has nothing to
-  lose.
-*/
-
-/*
-  ...and the sidebar goes with them, for the same reason at one remove.
-
-  `SidebarHeader` renders `.app-header`, so a drag region lives INSIDE this
-  <aside>. Promoting the ancestor into its own composited layer takes the
-  descendant's app-region rectangles with it, which would have left the left
-  half of the title band undraggable even after the rule above. The band has to
-  work end to end or the fix is not a fix.
-
-  Same argument about the material as above: under Mica `--surface-sidebar` is
-  already an rgba compositing against the system backdrop, so what is lost here
-  is a blur applied on top of the OS's own blur.
-*/
-
-/**
- * The titlebar band: full window width, above everything, and draggable along
- * its whole length. It is the main window's only drag region now (the QuickBar
- * is a separate frameless window and keeps its own) — previously three
- * components declared their own `[app-region:drag]` and the five views that did
- * not could only be dragged from a 28px sliver at the top of the window.
- */
 @layer components {
-.app-titlebar {
-  height: var(--titlebar-height);
-  padding-inline-start: max(0.75rem, var(--traffic-lights-inset));
-  padding-inline-end: var(--window-controls-inset);
-  app-region: drag;
-  -webkit-app-region: drag;
-  user-select: none;
-  -webkit-user-select: none;
-}
-
-/* Anything interactive inside the titlebar has to opt out, or the drag region
-   swallows its clicks. */
-.app-titlebar :where(button, a, input, [role='button'], [data-no-drag]) {
-  app-region: no-drag;
-  -webkit-app-region: no-drag;
-}
-
 /*
   THE OPT-OUT HAS TO REACH CONTROLS THAT ONLY *OVERLAP* A DRAG BAND.
 
@@ -1204,8 +1141,7 @@ html {
 }
 
 :root[data-desktop] aside,
-:root[data-desktop] .app-header,
-:root[data-desktop] .app-titlebar {
+:root[data-desktop] .app-header {
   transition: background-color 120ms linear, border-color 120ms linear, box-shadow 120ms linear;
 }
 
@@ -1266,7 +1202,7 @@ html {
  * that gesture is a drag or a rubber-band, never a text selection. Content
  * (message bodies, code, file contents) opts back in with `.selectable`.
  */
-:root[data-desktop] :where(aside, nav, .app-header, .app-titlebar) {
+:root[data-desktop] :where(aside, nav, .app-header) {
   user-select: none;
   -webkit-user-select: none;
 }

@@ -8,7 +8,6 @@ import {
   X,
   FileIcon,
   Square,
-  Sparkles,
   BookOpen,
   AtSign,
   Waypoints,
@@ -38,12 +37,11 @@ import { ActionSwapRollIcon } from '@/components/motion/action-swap-roll';
 import { Magnetic } from '@/components/motion/magnetic';
 import { cn } from '@/lib/utils';
 import { isComposing } from '@/lib/ime';
-import type { WorkspaceAgent, KnowledgeEntry, WorkspaceSession, WorkspaceCustomSkill } from '@/lib/types';
+import type { WorkspaceAgent, WorkspaceSession } from '@/lib/types';
 import { DEFAULT_AGENT_CATALOG, catalogAsOfflineAgents } from '@/lib/agent-catalog';
 import { AgentAvatar } from '@/components/agents/agent-avatar';
 import { AgentModelSwitcher } from '@/components/chat/agent-model-switcher';
 import { composerPillClass } from './composer-pill';
-import { workspaceApi } from '@/lib/api';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -150,7 +148,6 @@ export interface PromptComposerProps {
   suppressSendBlockedNotice?: boolean;
   className?: string;
   agents?: WorkspaceAgent[];
-  knowledge?: KnowledgeEntry[];
   session?: WorkspaceSession;
   onOrchestrationChange?: (updates: { mode?: OrchestrationMode; instruction?: string | null }) => void;
   onMasterChange?: (agentName: string) => void;
@@ -182,7 +179,6 @@ export function PromptComposer({
   suppressSendBlockedNotice = false,
   className,
   agents = [],
-  knowledge = [],
   session,
   onOrchestrationChange,
   onMasterChange,
@@ -207,12 +203,6 @@ export function PromptComposer({
       requestAnimationFrame(() => resizeTextarea());
     }
   }, [draft]);
-  /*
-    Which character opened the picker. `@` offers agents and knowledge docs;
-    `/` offers knowledge only. One popover, two entrances -- the placeholder
-    has promised both since it was written.
-  */
-  const [mentionTrigger, setMentionTrigger] = React.useState<'@' | '/'>('@');
   const [mentionFilter, setMentionFilter] = React.useState('');
   const [mentionIndex, setMentionIndex] = React.useState(0);
   const [pendingFiles, setPendingFiles] = React.useState<PendingFile[]>([]);
@@ -310,23 +300,11 @@ export function PromptComposer({
     }
   }, [sessionKey]);
 
-  const [customSkills, setCustomSkills] = React.useState<WorkspaceCustomSkill[]>([]);
-  React.useEffect(() => {
-    let cancelled = false;
-    workspaceApi.getCustomSkills()
-      .then((skills) => {
-        if (!cancelled && Array.isArray(skills)) setCustomSkills(skills);
-      })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [sessionKey]);
-
   const handleSelect = (e: React.SyntheticEvent<HTMLTextAreaElement>) => {
     const ta = e.currentTarget;
     const pos = ta.selectionStart;
     const active = findActiveTrigger(ta.value.slice(0, pos));
     if (active) {
-      setMentionTrigger(active.char);
       setMentionFilter(active.query);
       setShowMentions(true);
       setMentionIndex(0);
@@ -532,102 +510,22 @@ export function PromptComposer({
       return a.name.localeCompare(b.name);
     });
 
-    const knowledgeList: { type: 'knowledge'; name: string; knowledge: KnowledgeEntry }[] = knowledge.map((k) => ({
-      type: 'knowledge',
-      name: `knowledge:${k.slug || k.id}`,
-      knowledge: k,
-    }));
-
-    return [...agentList, ...knowledgeList];
-  }, [agents, knowledge, masterAgentName]);
-
-  type AgentMentionItem = { type: 'agent'; name: string; agent: WorkspaceAgent; isOnline: boolean };
-  type KnowledgeMentionItem = { type: 'knowledge'; name: string; knowledge: KnowledgeEntry };
-  type SkillMentionItem = {
-    type: 'skill';
-    name: string;
-    trigger: string;
-    description: string;
-    skill: WorkspaceCustomSkill;
-    author?: string;
-  };
-  type MentionItem = AgentMentionItem | KnowledgeMentionItem | SkillMentionItem;
-
-  const skillList: SkillMentionItem[] = React.useMemo(() => [], []);
-
-  /*
-    `/` offers skills and knowledge docs. `@` offers agents and knowledge docs.
-  */
-  const scopedMentionItems = React.useMemo<MentionItem[]>(
-    () =>
-      mentionTrigger === '/'
-        ? [...skillList, ...mentionItems.filter((item): item is KnowledgeMentionItem => item.type === 'knowledge')]
-        : mentionItems,
-    [mentionItems, skillList, mentionTrigger],
-  );
+    return agentList;
+  }, [agents, masterAgentName]);
 
   const filteredMentions = React.useMemo(() => {
-    if (!mentionFilter) return scopedMentionItems;
-    const q = mentionFilter.toLowerCase();
-    return scopedMentionItems.filter((item) => {
-      if (item.type === 'agent') {
-        return item.name.toLowerCase().includes(q) || item.agent.agentType?.toLowerCase().includes(q);
-      }
-      if (item.type === 'skill') {
-        return (
-          item.name.toLowerCase().includes(q) ||
-          item.trigger.toLowerCase().includes(q) ||
-          item.description.toLowerCase().includes(q) ||
-          item.skill.name.toLowerCase().includes(q)
-        );
-      }
-      return (
-        item.name.toLowerCase().includes(q) ||
-        item.knowledge.title?.toLowerCase().includes(q) ||
-        item.knowledge.slug?.toLowerCase().includes(q)
-      );
-    });
-  }, [scopedMentionItems, mentionFilter]);
+    const query = mentionFilter.toLowerCase();
+    return mentionItems.filter((item) =>
+      item.name.toLowerCase().includes(query) || item.agent.agentType?.toLowerCase().includes(query),
+    );
+  }, [mentionItems, mentionFilter]);
 
-  const mentionGroups = React.useMemo(() => {
-    const agentMatches: AgentMentionItem[] = [];
-    const skillMatches: SkillMentionItem[] = [];
-    const knowledgeMatches: KnowledgeMentionItem[] = [];
-    for (const item of filteredMentions) {
-      if (item.type === 'agent') agentMatches.push(item);
-      else if (item.type === 'skill') skillMatches.push(item);
-      else knowledgeMatches.push(item);
-    }
-    return { agents: agentMatches, skills: skillMatches, knowledge: knowledgeMatches };
-  }, [filteredMentions]);
-
-  const insertMention = (item: MentionItem) => {
+  const insertMention = (item: (typeof mentionItems)[number]) => {
     const ta = textareaRef.current;
     const val = message;
     const pos = ta?.selectionStart ?? val.length;
     const textBefore = val.slice(0, pos);
     const active = findActiveTrigger(textBefore);
-
-    if (item.type === 'skill') {
-      const slashIdx = active ? active.index : textBefore.lastIndexOf('/');
-      const insertText = `${item.trigger} `;
-      const updated = slashIdx >= 0 ? val.slice(0, slashIdx) + insertText + val.slice(pos) : insertText + val;
-
-      setMessage(updated);
-      onDraftChange?.(updated);
-      setShowMentions(false);
-      setMentionFilter('');
-
-      requestAnimationFrame(() => {
-        if (ta) {
-          const newPos = (slashIdx >= 0 ? slashIdx : 0) + insertText.length;
-          ta.setSelectionRange(newPos, newPos);
-          ta.focus();
-          resizeTextarea();
-        }
-      });
-      return;
-    }
 
     const atIdx = active ? active.index : textBefore.lastIndexOf('@');
     const mentionText = `@${item.name} `;
@@ -692,7 +590,6 @@ export function PromptComposer({
     const pos = e.target.selectionStart;
     const active = findActiveTrigger(val.slice(0, pos));
     if (active) {
-      setMentionTrigger(active.char);
       setMentionFilter(active.query);
       setShowMentions(true);
       setMentionIndex(0);
@@ -867,24 +764,23 @@ export function PromptComposer({
             transition={{ duration: 0.15 }}
             className="absolute bottom-full left-0 right-0 mb-2 z-50 rounded-2xl bg-surface1/95 backdrop-blur-xl border border-border shadow-xl max-h-72 overflow-y-auto p-1.5 space-y-1"
           >
-            {mentionGroups.agents.length > 0 && (
+            {filteredMentions.length > 0 && (
               <div>
                 <div className="flex items-center justify-between px-2.5 py-1 text-3xs font-semibold uppercase tracking-wider text-muted-foreground select-none">
                   <div className="flex items-center gap-1.5">
                     <AtSign className="size-3 text-primary" />
-                    <span>Agents ({mentionGroups.agents.length})</span>
+                    <span>Agents ({filteredMentions.length})</span>
                   </div>
-                  {mentionGroups.agents.some((a) => a.isOnline) && (
+                  {filteredMentions.some((a) => a.isOnline) && (
                     <span className="text-3xs font-mono font-normal text-status-success lowercase flex items-center gap-1">
                       <span className="size-1.5 rounded-full bg-status-success" />
-                      {mentionGroups.agents.filter((a) => a.isOnline).length} online
+                      {filteredMentions.filter((a) => a.isOnline).length} online
                     </span>
                   )}
                 </div>
                 <div className="space-y-0.5">
-                  {mentionGroups.agents.map((item) => {
-                    const globalIdx = filteredMentions.indexOf(item);
-                    const isSelected = globalIdx === mentionIndex;
+                  {filteredMentions.map((item, index) => {
+                    const isSelected = index === mentionIndex;
                     return (
                       <button
                         key={`${item.type}-${item.name}`}
@@ -934,90 +830,6 @@ export function PromptComposer({
               </div>
             )}
 
-            {mentionGroups.skills.length > 0 && (
-              <div className={cn(mentionGroups.agents.length > 0 && 'pt-2.5')}>
-                <div className="flex items-center justify-between px-2.5 py-1 text-3xs font-semibold uppercase tracking-wider text-primary select-none">
-                  <div className="flex items-center gap-1.5">
-                    <Sparkles className="size-3 text-primary" />
-                    <span>Skills ({mentionGroups.skills.length})</span>
-                  </div>
-                  <span className="text-3xs text-muted-foreground font-mono">Slash Commands</span>
-                </div>
-                <div className="space-y-0.5">
-                  {mentionGroups.skills.map((item) => {
-                    const globalIdx = filteredMentions.indexOf(item);
-                    const isSelected = globalIdx === mentionIndex;
-                    return (
-                      <button
-                        key={`${item.type}-${item.trigger}`}
-                        type="button"
-                        data-selected={isSelected ? 'true' : undefined}
-                        onClick={() => insertMention(item)}
-                        className={cn(
-                          'w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-left transition-colors text-xs group select-none',
-                          isSelected
-                            ? 'bg-surface3 text-foreground font-medium ring-1 ring-border/60'
-                            : 'hover:bg-surface2/80 text-foreground'
-                        )}
-                      >
-                        <div className="size-6 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0 font-mono text-xs font-bold">
-                          /
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center justify-between gap-1.5">
-                            <span className="truncate font-semibold font-mono text-primary text-xs">
-                              {item.trigger}
-                            </span>
-                            <span className="text-3xs text-muted-foreground truncate font-sans">
-                              {item.skill.name}
-                            </span>
-                          </div>
-                          <p className="text-2xs text-muted-foreground truncate leading-tight mt-0.5">
-                            {item.description}
-                          </p>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {mentionGroups.knowledge.length > 0 && (
-              <div className={cn((mentionGroups.agents.length > 0 || mentionGroups.skills.length > 0) && 'pt-2.5')}>
-                <div className="flex items-center gap-1.5 px-2.5 py-1 text-3xs font-semibold uppercase tracking-wider text-status-warning select-none">
-                  <BookOpen className="size-3" />
-                  <span>Knowledge ({mentionGroups.knowledge.length})</span>
-                </div>
-                <div className="space-y-0.5">
-                  {mentionGroups.knowledge.map((item) => {
-                    const globalIdx = filteredMentions.indexOf(item);
-                    const isSelected = globalIdx === mentionIndex;
-                    return (
-                      <button
-                        key={`${item.type}-${item.name}`}
-                        type="button"
-                        data-selected={isSelected ? 'true' : undefined}
-                        onClick={() => insertMention(item)}
-                        className={cn(
-                          'w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-left transition-colors text-xs group select-none',
-                          isSelected
-                            ? 'bg-surface3 text-foreground font-medium ring-1 ring-border/60'
-                            : 'hover:bg-surface2/80 text-foreground'
-                        )}
-                      >
-                        <BookOpen className="size-3.5 text-foreground-extra-muted shrink-0" />
-                        <div className="flex-1 min-w-0">
-                          <span className="truncate font-medium">
-                            {item.knowledge.title || item.knowledge.slug}
-                          </span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
           </motion.div>
         )}
       </AnimatePresence>
@@ -1221,7 +1033,7 @@ export function PromptComposer({
                 ? (disabledReason || 'Connect an agent to start chatting…')
                 : reviewCommentCount > 0
                   ? 'Add an optional summary or press Enter to send review comments…'
-                  : 'Message 52hzAgents… (@ for agents, / for skills)'
+                  : 'Message 52hzAgents… (@ for agents)'
             }
             disabled={disabled}
             rows={1}
@@ -1464,33 +1276,10 @@ export function PromptComposer({
   );
 }
 
-/**
- * Which picker trigger the caret is sitting in, if any.
- *
- * `/` IS DELIBERATELY THE SAME STRICTNESS AS `@`, NOT LOOSER: it only counts at
- * the very start of the message or straight after whitespace. `src/lib/foo`,
- * `go test ./...` and `and/or` are all ordinary things to type into a message to
- * an agent, and none of them should open a document picker. The check on the
- * character BEFORE the trigger is what makes that hold.
- *
- * When both characters are present the later one wins, so typing
- * `@claude look at /` opens knowledge rather than re-opening the agent list.
- */
-function findActiveTrigger(
-  textBefore: string,
-): { char: '@' | '/'; index: number; query: string } | null {
-  let best: { char: '@' | '/'; index: number } | null = null;
-  for (const char of ['@', '/'] as const) {
-    const index = textBefore.lastIndexOf(char);
-    if (index < 0) continue;
-    // Reject if preceded by ASCII word character (e.g. bob@example.com, and/or, file/path)
-    // but permit CJK characters, whitespace, and punctuation (e.g. 请@claude, @pi)
-    if (index !== 0 && /[a-zA-Z0-9_]/.test(textBefore[index - 1])) continue;
-    if (!best || index > best.index) best = { char, index };
-  }
-  if (!best) return null;
-  const query = textBefore.slice(best.index + 1);
-  // Whitespace after the trigger means the thought moved on.
+function findActiveTrigger(textBefore: string): { index: number; query: string } | null {
+  const index = textBefore.lastIndexOf('@');
+  if (index < 0 || (index > 0 && /[\w@]/.test(textBefore[index - 1]))) return null;
+  const query = textBefore.slice(index + 1);
   if (/\s/.test(query)) return null;
-  return { char: best.char, index: best.index, query };
+  return { index, query };
 }

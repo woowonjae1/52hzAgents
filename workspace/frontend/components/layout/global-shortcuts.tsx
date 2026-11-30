@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { useTheme } from 'next-themes';
+import { useThemeToggle } from '@/components/motion/theme-toggle';
 import { useLayout, type ViewMode } from './layout-context';
 import { ShortcutsDialog } from './shortcuts-dialog';
 import { GOTO_SEQUENCE } from '@/lib/shortcuts';
@@ -63,7 +63,7 @@ export function GlobalShortcuts() {
     goBack,
     goForward,
   } = useLayout();
-  const { theme, setTheme } = useTheme();
+  const { toggleTheme } = useThemeToggle();
 
   const [helpOpen, setHelpOpen] = React.useState(false);
   const [pendingPrefix, setPendingPrefix] = React.useState<string | null>(null);
@@ -82,8 +82,7 @@ export function GlobalShortcuts() {
     toggleDetailExpanded,
     selectedAgentName,
     setSelectedAgentName,
-    theme,
-    setTheme,
+    toggleTheme,
     helpOpen,
     viewMode,
     goBack,
@@ -150,7 +149,7 @@ export function GlobalShortcuts() {
         }
         if (key === 'l' && e.shiftKey) {
           e.preventDefault();
-          h.setTheme(h.theme === 'dark' ? 'light' : 'dark');
+          if (!e.repeat) h.toggleTheme();
           return;
         }
         /*

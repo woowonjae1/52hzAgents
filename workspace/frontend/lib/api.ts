@@ -1,14 +1,11 @@
 import { BaseWorkspaceApi } from './api/base';
-import { WorkspacesApi, mapCustomSkill } from './api/workspaces';
+import { WorkspacesApi } from './api/workspaces';
 import { EventsApi } from './api/events';
 import { FilesApi, mapFileResponse, type FSEntry, type FSTreeResponse, type FSContentResponse } from './api/files';
-import { BrowserApi } from './api/browser';
-import { KnowledgeApi } from './api/knowledge';
-import { PlanningApi, parseScheduleDays } from './api/planning';
 import { AgentsApi } from './api/agents';
 import { GitApi } from './api/git';
 
-export { mapCustomSkill, parseScheduleDays, mapFileResponse };
+export { mapFileResponse };
 export type { FSEntry, FSTreeResponse, FSContentResponse };
 
 function applyMixins(derivedCtor: any, constructors: any[]) {
@@ -30,9 +27,6 @@ export interface WorkspaceApi extends
   WorkspacesApi,
   EventsApi,
   FilesApi,
-  BrowserApi,
-  KnowledgeApi,
-  PlanningApi,
   AgentsApi,
   GitApi {}
 
@@ -42,9 +36,6 @@ applyMixins(WorkspaceApi, [
   WorkspacesApi,
   EventsApi,
   FilesApi,
-  BrowserApi,
-  KnowledgeApi,
-  PlanningApi,
   AgentsApi,
   GitApi,
 ]);

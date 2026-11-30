@@ -729,7 +729,6 @@ class AcpAdapter extends BaseAdapter {
           workspaceId: this.workspaceId,
           channelName: channel,
           mode: this._modeFor(channel),
-          browserEnabled: this._browserEnabledCache === true,
         }));
       } catch {}
     }

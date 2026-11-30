@@ -1,5 +1,3 @@
-import type { RoutineItem, KnowledgeEntry, WorkspaceSession } from '@/lib/types';
-
 const STORAGE_PREFIX = '52hz_proj_instructions_v1_';
 
 export function getProjectName(dir: string | null | undefined): string {
@@ -22,32 +20,6 @@ export function saveProjectInstructions(dir: string, instructions: string): void
   try {
     localStorage.setItem(`${STORAGE_PREFIX}${encodeURIComponent(dir)}`, instructions);
   } catch {}
-}
-
-export function getProjectCategory(dir: string): string {
-  return `project:${getProjectName(dir)}`;
-}
-
-export function isKnowledgeForProject(k: KnowledgeEntry, dir: string): boolean {
-  if (!dir) return false;
-  const name = getProjectName(dir).toLowerCase();
-  const cat = (k.category || '').toLowerCase();
-  const desc = (k.description || '').toLowerCase();
-  return cat.includes(name) || desc.includes(dir.toLowerCase()) || cat === `project:${name}`;
-}
-
-export function isRoutineForProject(
-  routine: RoutineItem,
-  dir: string,
-  sessionIdsInProject: Set<string>
-): boolean {
-  if (!dir) return false;
-  if (routine.context && routine.context.trim() === dir.trim()) return true;
-  if (routine.channelName && sessionIdsInProject.has(routine.channelName)) return true;
-  const name = getProjectName(dir).toLowerCase();
-  if (routine.name.toLowerCase().includes(name)) return true;
-  if (routine.message.toLowerCase().includes(name)) return true;
-  return false;
 }
 
 export interface InstructionTemplate {

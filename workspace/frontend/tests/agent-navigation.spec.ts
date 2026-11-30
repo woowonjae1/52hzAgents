@@ -1,6 +1,9 @@
 import { test, expect } from '@playwright/test';
 
-test('Workbench Navigation: Seamless round-trip between Chat Sessions and Agent Team', async ({ page }) => {
+test('Agent Team navigation and project selection reuse active sessions', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('last_session_for_C:/projects/demo', 'archived-session');
+  });
   await page.route('**/v1/workspaces/*', async (route) => {
     await route.fulfill({
       status: 200,
@@ -27,11 +30,19 @@ test('Workbench Navigation: Seamless round-trip between Chat Sessions and Agent 
           {
             id: 'session-1',
             channel: 'session-1',
-            name: 'Architecture Planning',
+            title: 'Architecture Planning',
+            working_dir: 'C:/projects/demo',
             topic: 'System Architecture',
             participants: ['claude-architect', 'deepseek-coder'],
             orchestration_mode: 'dynamic',
             status: 'active',
+          },
+          {
+            id: 'archived-session',
+            title: 'Archived Planning',
+            working_dir: 'C:/projects/demo',
+            status: 'archived',
+            participants: [],
           },
         ],
       }),
@@ -89,24 +100,11 @@ test('Workbench Navigation: Seamless round-trip between Chat Sessions and Agent 
     await expect(agentTeamHeading).toBeVisible();
   }
 
-  // 5. Navigate to Skills & MCP
-  const skillsBtn = page.locator('nav[aria-label="Workbench destinations"] button:has-text("Skills & MCP")');
-  await expect(skillsBtn).toBeVisible();
-  await skillsBtn.click();
-  await page.waitForTimeout(500);
-  await expect(page.locator('text=Skill Hub')).toBeVisible();
+  const destinations = page.getByRole('navigation', { name: 'Workbench destinations' });
+  await expect(destinations.getByRole('button', { name: /Skills|Automations/ })).toHaveCount(0);
 
-  // 6. Navigate to Tasks & Automations
-  const tasksBtn = page.locator('nav[aria-label="Workbench destinations"] button:has-text("Tasks & Automations")');
-  await expect(tasksBtn).toBeVisible();
-  await tasksBtn.click();
-  await page.waitForTimeout(500);
-  await expect(page.locator('text=Tasks & Automations')).toBeVisible();
-
-  // 7. Return to Sessions
-  const sessionsBtn = page.locator('nav[aria-label="Workbench destinations"] button:has-text("Sessions")');
-  await expect(sessionsBtn).toBeVisible();
-  await sessionsBtn.click();
-  await page.waitForTimeout(500);
-  await expect(page.locator('textarea[placeholder*="Message 52hzAgents"]')).toBeVisible();
+  const project = page.getByRole('button', { name: 'Project demo' });
+  await project.click();
+  await expect(page.getByRole('heading', { name: 'Architecture Planning' })).toBeVisible();
+  await expect(page.locator('textarea[data-chat-input="true"]')).toBeVisible();
 });

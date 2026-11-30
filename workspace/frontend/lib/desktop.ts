@@ -43,11 +43,27 @@ export const HEADER_HEIGHT = 40;
 
 /**
  * Stamped on <html> in a blocking inline script (see app/layout.tsx) so the
- * `[data-desktop]` rules in globals.css apply on the first paint. Deliberately
- * does NOT read localStorage — `window.electronBridge` is injected by the
- * preload script, so it is already there when this runs.
+ * `[data-desktop]` rules apply on the first paint. Seed next-themes from the
+ * desktop preference because the local server's port can change between runs.
  */
-export const DESKTOP_PREPAINT_SCRIPT = `(function(){try{var b=window.electronBridge;if(!b)return;var r=document.documentElement;r.setAttribute('data-desktop','');r.setAttribute('data-platform',b.platform||'');if(b.isWindows11)r.setAttribute('data-win11','');r.style.setProperty('--titlebar-height','0px');r.style.setProperty('--window-controls-inset',b.platform==='darwin'?'0px':'138px');if(b.platform==='darwin')r.style.setProperty('--traffic-lights-inset','78px');}catch(e){}})();`;
+export const DESKTOP_PREPAINT_SCRIPT = `(() => {
+  const bridge = window.electronBridge;
+  if (!bridge) return;
+  const root = document.documentElement;
+  root.setAttribute('data-desktop', '');
+  root.setAttribute('data-platform', bridge.platform || '');
+  if (bridge.isWindows11) root.setAttribute('data-win11', '');
+  root.style.setProperty('--titlebar-height', '${TITLEBAR_HEIGHT}px');
+  const isMac = bridge.platform === 'darwin';
+  root.style.setProperty('--window-controls-inset', isMac ? '0px' : '${WINDOW_CONTROLS_INSET}px');
+  if (isMac) root.style.setProperty('--traffic-lights-inset', '${TRAFFIC_LIGHTS_INSET}px');
+  try {
+    const theme = bridge.getThemePreference?.();
+    if (theme === 'light' || theme === 'dark' || theme === 'system') {
+      if (localStorage.getItem('theme') !== theme) localStorage.setItem('theme', theme);
+    }
+  } catch {}
+})();`;
 
 /**
  * Synchronously ensure that the root <html> element has the required desktop
@@ -119,8 +135,8 @@ export interface ElectronBridge {
   maximizeWindow(): void;
   closeWindow(): void;
   isMaximized(): Promise<boolean>;
-  setTitleBarSymbolColor(color: string): void;
-  setTheme?(theme: string): void;
+  getThemePreference?(): 'light' | 'dark' | 'system' | null;
+  setTheme?(theme: 'light' | 'dark' | 'system'): void;
   onWindowStateChanged(handler: () => void): () => void;
   hideQuickBar(): void;
   openMainWindow(route?: string): void;

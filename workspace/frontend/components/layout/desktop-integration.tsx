@@ -4,65 +4,9 @@ import * as React from 'react';
 import { toast } from '@/lib/toast';
 import { getBridge, syncDesktopAttributes, WINDOW_CONTROLS_INSET } from '@/lib/desktop';
 import { useLayout, type ViewMode } from './layout-context';
-import { useWorkspace } from '@/lib/workspace-context';
 import { useTheme } from 'next-themes';
 import { SHORTCUTS_EVENT } from './global-shortcuts';
 import { COMMAND_PALETTE_EVENT } from './command-palette';
-
-/**
- * WHERE THE WINDOW AND THE APPLICATION MEET.
- *
- * The Electron shell already had most of this: a tray, notifications, a native
- * folder picker, `showItemInFolder`. What it did not have was anyone in the
- * renderer listening. `showItemInFolder` and `showNotification` were exposed on
- * the bridge and called from zero places; the menu bar could not run a single
- * command the app implements; the unread count was rendered in the Inbox header
- * and never reached the taskbar.
- *
- * Three wirings, all one-directional, all no-ops in a browser tab:
- *
- *   menu bar  → in-app command
- *   download  → "Saved · Show in folder"
- *   unread    → dock badge / taskbar overlay / tray tooltip
- *
- * Mounted once next to GlobalShortcuts. It renders nothing.
- */
-
-/**
- * The taskbar overlay is a 32×32 image, and the main process has no canvas to
- * draw a number into — so it is drawn here and sent over as a data URL.
- *
- * Windows draws this at 16×16 in the corner of the taskbar button, so it is
- * rendered at 2× and left to scale down: a 16px canvas produces a number that
- * is legible only on the machine it was tested on.
- */
-function drawBadge(count: number): string | null {
-  if (typeof document === 'undefined' || count <= 0) return null;
-  const size = 32;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
-
-  ctx.fillStyle = '#e5484d';
-  ctx.beginPath();
-  ctx.arc(size / 2, size / 2, size / 2, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Past 99 the digits stop being readable at 16px, which is the size that
-  // actually ships. Every count above it means the same thing anyway.
-  const label = count > 99 ? '99+' : String(count);
-  ctx.fillStyle = '#ffffff';
-  ctx.font = `600 ${label.length > 2 ? 14 : 19}px system-ui, -apple-system, sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  // +1: the cap-height of a digit sits above the geometric middle, so a
-  // centred baseline looks high in a circle.
-  ctx.fillText(label, size / 2, size / 2 + 1);
-
-  return canvas.toDataURL('image/png');
-}
 
 /** Menu command id → what the app does. Mirrors global-shortcuts.tsx. */
 const GO_TARGETS: Record<string, ViewMode> = {
@@ -80,7 +24,6 @@ export function DesktopIntegration() {
     activeRightTab,
     setActiveRightTab,
   } = useLayout();
-  const { unreadNotificationCount } = useWorkspace();
 
   const handlers = React.useRef({
     setViewMode,
@@ -99,7 +42,7 @@ export function DesktopIntegration() {
     setActiveRightTab,
   };
 
-  const { resolvedTheme } = useTheme();
+  const { theme } = useTheme();
 
   /*
     ── Is this window the one you are looking at? ────────────────────────
@@ -143,13 +86,11 @@ export function DesktopIntegration() {
     };
   }, []);
 
-  // ── Sync light/dark theme to Electron nativeTheme & Mica material ─────
   React.useEffect(() => {
-    if (!resolvedTheme) return;
-    const bridge = getBridge();
-    bridge?.setTheme?.(resolvedTheme);
-    bridge?.setTitleBarSymbolColor?.(resolvedTheme === 'dark' ? '#8a8a8a' : '#52525b');
-  }, [resolvedTheme]);
+    if (theme === 'light' || theme === 'dark' || theme === 'system') {
+      getBridge()?.setTheme?.(theme);
+    }
+  }, [theme]);
 
   // ── Menu bar → in-app command ────────────────────────────────────────
   React.useEffect(() => {
@@ -376,13 +317,13 @@ export function DesktopIntegration() {
 
     const clearOverride = () => {
       document
-        .querySelectorAll<HTMLElement>('.app-header, .app-titlebar, [data-drag-region]')
+        .querySelectorAll<HTMLElement>('.app-header, [data-drag-region]')
         .forEach((el) => el.style.removeProperty('-webkit-app-region'));
     };
 
     const reassert = () => {
       const els = document.querySelectorAll<HTMLElement>(
-        '.app-header, .app-titlebar, [data-drag-region]',
+        '.app-header, [data-drag-region]',
       );
       if (els.length === 0) return;
       els.forEach((el) => {
@@ -414,11 +355,6 @@ export function DesktopIntegration() {
       clearOverride();
     };
   }, []);
-  React.useEffect(() => {
-    const bridge = getBridge();
-    if (!bridge?.setUnreadCount) return;
-    bridge.setUnreadCount(unreadNotificationCount, drawBadge(unreadNotificationCount));
-  }, [unreadNotificationCount]);
 
   // ── Protocol URL, Power Resume & Approval Navigation ─────────────────
   React.useEffect(() => {

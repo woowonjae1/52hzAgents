@@ -136,24 +136,6 @@ export const DEFAULT_AGENT_CATALOG: AgentCatalogEntry[] = [
   },
 ];
 
-/**
- * Runtimes wwj has a built-in adapter for but that are not featured on the
- * six-card roster. Mirrors packages/wwj/registry.json — anything listed here
- * can be created and connected with no command of its own.
- */
-export const EXTRA_AGENT_RUNTIMES: { name: string; label: string }[] = [
-  { name: 'goose', label: 'Goose' },
-  { name: 'cline', label: 'Cline' },
-  { name: 'cursor', label: 'Cursor' },
-  { name: 'opencode', label: 'OpenCode' },
-  { name: 'copilot', label: 'GitHub Copilot' },
-  { name: 'gemini', label: 'Gemini CLI' },
-  { name: 'kimi', label: 'Kimi' },
-  { name: 'amp', label: 'Amp' },
-  { name: 'nanoclaw', label: 'NanoClaw' },
-  { name: 'acp', label: 'ACP Agent' },
-];
-
 // ---------------------------------------------------------------------------
 // ACP: one runtime type, many CLIs. The user supplies the command.
 // ---------------------------------------------------------------------------
@@ -236,16 +218,26 @@ export function acpAgentName(command: string): string {
   return base ? `acp-${base}` : 'acp-agent';
 }
 
-/** `wwj connect` for a new ACP agent, with its settings as `--env` flags. */
-export function acpConnectCommand(
-  agentName: string,
-  token: string,
-  command: string,
-  permissionMode: AcpPermissionMode,
-): string {
-  const env = acpAgentEnv(command, permissionMode);
-  const envFlags = Object.entries(env).map(([k, v]) => `--env ${shellQuoteArg(`${k}=${v}`)}`);
-  return ['wwj connect', agentName, token, '--type acp', ...envFlags].join(' ');
+export function agentConnectCommand({
+  name, token, runtime, endpoint, env = {},
+}: {
+  name: string;
+  token: string;
+  runtime: string;
+  endpoint: string;
+  env?: Record<string, string>;
+}): string {
+  const address = endpoint.trim();
+  try {
+    const url = new URL(address);
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) return '';
+  } catch {
+    return '';
+  }
+  const flags = Object.entries(env).flatMap(([key, value]) => ['--env', `${key}=${value}`]);
+  return [
+    'wwj', 'connect', name, token, '--type', runtime, '--endpoint', address, ...flags,
+  ].map(shellQuoteArg).join(' ');
 }
 
 /**

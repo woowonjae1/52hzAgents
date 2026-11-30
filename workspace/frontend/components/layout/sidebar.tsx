@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef } from 'react';
 import { Hint } from '@/components/ui/hint';
-import { SidebarContent } from './sidebar-content';
+import { WorkbenchSidebarContent } from '@/components/workbench/workbench-sidebar-content';
 import { SidebarHeader } from './sidebar-header';
 import { useLayout } from './layout-context';
 import {
@@ -234,7 +234,7 @@ export function Sidebar() {
     >
       <div data-sidebar-sized className="flex flex-col h-full shrink-0 min-w-0" style={{ width: 'var(--sidebar-width)' }}>
         <SidebarHeader />
-        <SidebarContent />
+        <WorkbenchSidebarContent />
       </div>
 
       {/*

@@ -124,6 +124,7 @@ func CreateWorkspace(c *gin.Context) {
 		"slug":        workspace.Slug,
 		"token":       token,
 		"url":         "/" + workspace.Slug + "?token=" + token,
+		"channel":     gin.H{"id": defaultChannel.ID, "name": defaultChannel.Name},
 		"status":      workspace.Status,
 		"created_at":  workspace.CreatedAt,
 	})

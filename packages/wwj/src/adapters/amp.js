@@ -181,7 +181,7 @@ class AmpAdapter extends BaseAdapter {
   // Prompt / command construction
   // ------------------------------------------------------------------
 
-  _buildSystemContext(channelName, browserEnabled = false) {
+  _buildSystemContext(channelName) {
     return buildOpenclawSystemPrompt({
       agentName: this.agentName,
       workspaceId: this.workspaceId,
@@ -190,7 +190,6 @@ class AmpAdapter extends BaseAdapter {
       token: this.token,
       mode: this._mode,
       disabledModules: this.disabledModules,
-      browserEnabled,
     });
   }
 
@@ -458,7 +457,6 @@ class AmpAdapter extends BaseAdapter {
   // ------------------------------------------------------------------
 
   async _runAmp(content, msgChannel) {
-    const browserEnabled = await this.getBrowserEnabled();
 
     for (let attempt = 0; attempt < 2; attempt++) {
       const resume = attempt === 0 && !!this._channelThreads[msgChannel];
@@ -469,7 +467,7 @@ class AmpAdapter extends BaseAdapter {
         // Resumed Amp thread already carries the workspace context.
         prompt = content;
       } else {
-        const context = this._buildSystemContext(msgChannel, browserEnabled);
+        const context = this._buildSystemContext(msgChannel);
         prompt = `${context}\n\n---\n\n${content}`;
       }
 

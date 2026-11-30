@@ -56,8 +56,7 @@ export function DesktopAppBar() {
   const {
     sessions,
     currentSessionId,
-    setCurrentSessionId,
-    createSession,
+    openProject,
     activeProjectDir,
     setActiveProjectDir,
   } = useWorkspace();
@@ -117,28 +116,14 @@ export function DesktopAppBar() {
 
   const handleSelectProject = useCallback(
     async (project: ProjectEntry) => {
-      setActiveProjectDir(project.path);
-      setViewMode('threads');
-
-      const match = sessions.find((s) => s.workingDir === project.path);
-      if (match) {
-        const stored = typeof window !== 'undefined' ? localStorage.getItem(`last_session_for_${project.path}`) : null;
-        if (!stored) {
-          setCurrentSessionId(match.sessionId);
-        }
-      } else {
-        try {
-          const s = await createSession({
-            workingDir: project.path,
-            title: `Workspace in ${project.name}`,
-          });
-          setCurrentSessionId(s.sessionId);
-        } catch {
-          toast.error(`Could not start session in ${project.name}`);
-        }
+      try {
+        await openProject(project.path);
+        setViewMode('threads');
+      } catch {
+        toast.error(`Could not open project ${project.name}`);
       }
     },
-    [sessions, setActiveProjectDir, setCurrentSessionId, setViewMode, createSession]
+    [openProject, setViewMode]
   );
 
   const handleAddProject = useCallback(async () => {
@@ -148,18 +133,13 @@ export function DesktopAppBar() {
       rememberWorkingDir(dir);
       setRecentDirs(recentWorkingDirs());
 
-      const s = await createSession({
-        workingDir: dir,
-        title: `Workspace in ${basename(dir)}`,
-      });
-      setActiveProjectDir(dir);
-      setCurrentSessionId(s.sessionId);
+      await openProject(dir);
       setViewMode('threads');
       toast.success(`Opened project: ${basename(dir)}`);
     } catch {
       toast.error('Failed to open project folder');
     }
-  }, [activeWorkingDir, createSession, setActiveProjectDir, setCurrentSessionId, setViewMode]);
+  }, [activeWorkingDir, openProject, setViewMode]);
 
   const isAllWorkspacesActive = !activeProjectDir && viewMode === 'threads';
   const handleAllWorkspacesClick = useCallback(() => {
@@ -315,8 +295,6 @@ export function DesktopAppBar() {
         <Tooltip>
           <TooltipTrigger asChild>
             <ThemeToggle
-              variant="circle"
-              start="bottom-left"
               className="size-8 rounded-lg flex items-center justify-center hover:bg-surface2 text-foreground-muted hover:text-foreground transition-colors cursor-pointer active:scale-95"
               iconClassName="size-4"
             />

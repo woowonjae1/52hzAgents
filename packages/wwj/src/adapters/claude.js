@@ -1093,7 +1093,7 @@ class ClaudeAdapter extends BaseAdapter {
     return null;
   }
 
-  _buildClaudeCmd(prompt, channelName, { skipResume = false, browserEnabled = false, workingDir } = {}) {
+  _buildClaudeCmd(prompt, channelName, { skipResume = false, workingDir } = {}) {
     const claudeBin = this._findClaudeBinary();
     if (!claudeBin) {
       throw new Error('claude CLI not found. Install with: curl -fsSL https://claude.ai/install.sh | bash');
@@ -1107,7 +1107,6 @@ class ClaudeAdapter extends BaseAdapter {
       workspaceId: this.workspaceId,
       channelName,
       mode: this._modeFor(channelName),
-      browserEnabled,
       toolMode: this.toolMode,
     });
 
@@ -1171,7 +1170,6 @@ class ClaudeAdapter extends BaseAdapter {
       agentName: this.agentName,
       channelName,
       disabledModules: this.disabledModules,
-      browserEnabled: this._browserEnabledCache === true,
     });
     fs.writeFileSync(skillFile, skillContent, 'utf-8');
     this._log(`Wrote workspace skill to ${skillFile}`);
@@ -1196,35 +1194,9 @@ class ClaudeAdapter extends BaseAdapter {
       mcpTools.push(`${pfx}workspace_list_files`, `${pfx}workspace_read_file`);
       mcpWriteTools.push(`${pfx}workspace_write_file`, `${pfx}workspace_delete_file`);
     }
-    if (!this.disabledModules.has('browser')) {
-      mcpTools.push(
-        `${pfx}workspace_browser_list_tabs`,
-        `${pfx}workspace_browser_snapshot`,
-        `${pfx}workspace_browser_screenshot`
-      );
-      mcpWriteTools.push(
-        `${pfx}workspace_browser_open`,
-        `${pfx}workspace_browser_navigate`,
-        `${pfx}workspace_browser_click`,
-        `${pfx}workspace_browser_type`,
-        `${pfx}workspace_browser_close`
-      );
-    }
     if (!this.disabledModules.has('tunnel')) {
       mcpTools.push(`${pfx}tunnel_list`);
       mcpWriteTools.push(`${pfx}tunnel_expose`, `${pfx}tunnel_close`);
-    }
-
-    // Todos, Timers & Routines (always enabled)
-    mcpTools.push(`${pfx}workspace_get_todos`, `${pfx}workspace_list_timers`, `${pfx}workspace_list_routines`);
-    mcpWriteTools.push(`${pfx}workspace_put_todos`, `${pfx}workspace_create_timer`, `${pfx}workspace_cancel_timer`, `${pfx}workspace_create_routine`, `${pfx}workspace_cancel_routine`);
-
-    // Delegation: reading profiles and a batch's status is fine in Review;
-    // starting or stopping lanes is not -- a read-only turn must not hand the
-    // edit it may not make to another agent.
-    if (!this.disabledModules.has('delegation')) {
-      mcpTools.push(`${pfx}workspace_list_profiles`, `${pfx}workspace_delegation_status`);
-      mcpWriteTools.push(`${pfx}workspace_delegate`, `${pfx}workspace_cancel_delegation`);
     }
 
     if (this._modeFor(channelName) === 'plan') {
@@ -1247,7 +1219,6 @@ class ClaudeAdapter extends BaseAdapter {
       mcpArgs.push('--session-id', this._sessionId);
     }
     if (this.disabledModules.has('files')) mcpArgs.push('--disable-files');
-    if (this.disabledModules.has('browser')) mcpArgs.push('--disable-browser');
 
     // Resolve the MCP server entry point
     let mcpCommand = this._findNodeBin();
@@ -1920,37 +1891,12 @@ class ClaudeAdapter extends BaseAdapter {
             senderName: this.agentName,
           });
         } catch {}
-        if (!msg._todoNudge) {
-          try {
-            const remaining = await this.getRemainingTodos(msgChannel);
-            if (remaining.length > 0) {
-              const items = remaining.map((t) => `- ${t.content}`).join('\n');
-              const nudge = `You have ${remaining.length} remaining task(s) from your plan:\n${items}\n\nPlease continue working on them.`;
-              if (!this._channelQueues[msgChannel]) this._channelQueues[msgChannel] = [];
-              this._channelQueues[msgChannel].push({
-                content: nudge, senderType: 'system', senderName: 'system:todos',
-                sessionId: msgChannel, messageType: 'chat', _todoNudge: true,
-                metadata: { agent_mode: this._modeFor(msgChannel) },
-              });
-            }
-          } catch {}
-        } else {
-          // The nudge has already run once for this plan. Anything still open is
-          // not going to be picked up by this turn, and leaving it as "pending"
-          // means the next, unrelated task opens with the previous task's list
-          // still on the panel. Cancel it — the cursor adapter has always done
-          // this; claude had no else branch, so its todos never got closed out.
-          try { await this.cleanupTodos(msgChannel); } catch {}
-        }
         return;
       }
       if (existingPP.userStopped) {
         if (!existingPP.everPostedAnything) {
           await this._postStopNotice(msgChannel);
         }
-        // A stopped run leaves its plan half-done. Those items are not coming
-        // back, so close them out instead of parking them on the panel.
-        try { await this.cleanupTodos(msgChannel); } catch {}
         return;
       }
       // Process died mid-message — fall through to spawn a fresh one
@@ -1993,10 +1939,8 @@ class ClaudeAdapter extends BaseAdapter {
       }
 
       try {
-        const browserEnabled = await this.getBrowserEnabled();
         const built = this._buildClaudeCmd(effectiveContent, msgChannel, {
           skipResume: attempt > 0,
-          browserEnabled,
           workingDir: resolvedWorkingDir,
         });
         cmd = built.cmd;
@@ -2096,28 +2040,6 @@ class ClaudeAdapter extends BaseAdapter {
           });
         } catch {}
 
-        if (!msg._todoNudge) {
-          try {
-            const remaining = await this.getRemainingTodos(msgChannel);
-            if (remaining.length > 0) {
-              const items = remaining.map((t) => `- ${t.content}`).join('\n');
-              const nudge = `You have ${remaining.length} remaining task(s) from your plan:\n${items}\n\nPlease continue working on them.`;
-              if (!this._channelQueues[msgChannel]) this._channelQueues[msgChannel] = [];
-              this._channelQueues[msgChannel].push({
-                content: nudge, senderType: 'system', senderName: 'system:todos',
-                sessionId: msgChannel, messageType: 'chat', _todoNudge: true,
-                metadata: { agent_mode: this._modeFor(msgChannel) },
-              });
-            }
-          } catch {}
-        } else {
-          // The nudge has already run once for this plan. Anything still open is
-          // not going to be picked up by this turn, and leaving it as "pending"
-          // means the next, unrelated task opens with the previous task's list
-          // still on the panel. Cancel it — the cursor adapter has always done
-          // this; claude had no else branch, so its todos never got closed out.
-          try { await this.cleanupTodos(msgChannel); } catch {}
-        }
         break;
       } catch (e) {
         this._log(`Error handling message: ${e.message}`);

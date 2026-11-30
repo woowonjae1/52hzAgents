@@ -90,6 +90,9 @@ test.describe('Core Loop E2E Regression Suite (Connect -> Message -> Approval ->
   // ── Path 1: Agent 接入与预设配置 (Connect Agent & Presets) ──
   test('Path 1: Connect & configure agents from Home Dashboard', async ({ page }) => {
     const errors = attachErrorGuards(page);
+    await page.route('**/v1/agents/chatgpt/launch?**', (route) => route.fulfill({
+      json: { agent_name: 'chatgpt', status: 'launching' },
+    }));
 
     await page.addInitScript(() => {
       localStorage.setItem('workspace_layout_v1', JSON.stringify({ viewMode: 'home' }));
@@ -114,6 +117,14 @@ test.describe('Core Loop E2E Regression Suite (Connect -> Message -> Approval ->
       name: /Add @claude-architect to the session/i,
     });
     await expect(architectCheckbox).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add agent', exact: true })).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Connect Agent', exact: true }).click();
+    const connect = page.getByRole('dialog', { name: 'Connect an agent' });
+    await expect(connect.getByRole('button', { name: 'Connected Claude Code' })).toBeDisabled();
+    const launched = page.waitForRequest((request) => request.url().includes('/v1/agents/chatgpt/launch?') && request.method() === 'POST');
+    await connect.getByRole('button', { name: 'Connect ChatGPT / Codex' }).click();
+    expect((await launched).postDataJSON()).toMatchObject({ agent_type: 'chatgpt' });
 
     expect(errors, `Uncaught errors in Path 1: ${errors.join('\n')}`).toEqual([]);
   });

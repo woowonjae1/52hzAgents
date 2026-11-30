@@ -51,18 +51,51 @@ function getAssetPath(filename) {
  */
 const TITLEBAR_HEIGHT = 40;
 
-/**
- * The window's ground colour, painted before the renderer's first frame.
- * Matches `--surface0` of the dark theme (globals.css). It was #0e0e10, which
- * is not any colour in the palette, so every launch flashed a slightly wrong
- * grey before the app painted over it.
- */
-const WINDOW_BACKGROUND = '#09090b';
+// Backgrounds match --background in the renderer's globals.css.
+const WINDOW_COLORS = {
+  light: { background: '#fafafa', text: '#18181b', muted: '#52525b' },
+  dark: { background: '#09090b', text: '#f4f4f5', muted: '#a1a1aa' },
+};
+const THEME_STATE_FILE = path.join(app.getPath('userData'), 'theme-state.json');
+
+function isThemeSource(theme) {
+  return theme === 'light' || theme === 'dark' || theme === 'system';
+}
+
+function readThemePreference() {
+  try {
+    const { theme } = JSON.parse(fs.readFileSync(THEME_STATE_FILE, 'utf8'));
+    return isThemeSource(theme) ? theme : null;
+  } catch {
+    return null;
+  }
+}
+
+let themePreference = readThemePreference();
 
 let mainWindow = null;
 let quickBarWindow = null;
 let tray = null;
 let isQuitting = false;
+
+function windowColors() {
+  return WINDOW_COLORS[nativeTheme.shouldUseDarkColors ? 'dark' : 'light'];
+}
+
+function updateWindowColors() {
+  if (!mainWindow || mainWindow.isDestroyed() || process.platform === 'darwin') return;
+  const colors = windowColors();
+  mainWindow.setBackgroundColor(colors.background);
+  try {
+    mainWindow.setTitleBarOverlay({
+      color: 'rgba(0, 0, 0, 0)',
+      symbolColor: colors.muted,
+      height: TITLEBAR_HEIGHT,
+    });
+  } catch (error) {
+    logToFile('WARN', 'Failed to update titlebar appearance:', error.message);
+  }
+}
 
 // Production / Development Configuration
 const isPackaged = app.isPackaged;
@@ -842,6 +875,7 @@ function createTray() {
 function createMainWindow() {
   const appIconPath = getAssetPath(process.platform === 'win32' ? 'icon.ico' : 'icon.png');
   const windowState = readWindowState();
+  const colors = windowColors();
   mainWindow = new BrowserWindow({
     width: windowState.width,
     height: windowState.height,
@@ -851,8 +885,8 @@ function createMainWindow() {
     minHeight: 640,
     title: '52hzAgent Studio',
     icon: appIconPath,
-    backgroundColor: process.platform === 'darwin' ? '#00000000' : WINDOW_BACKGROUND,
-    darkTheme: true,
+    backgroundColor: process.platform === 'darwin' ? '#00000000' : colors.background,
+    darkTheme: nativeTheme.shouldUseDarkColors,
     show: false,
     titleBarStyle: 'hidden',
     /*
@@ -890,7 +924,7 @@ function createMainWindow() {
     trafficLightPosition: { x: 12, y: (TITLEBAR_HEIGHT - 16) / 2 },
     titleBarOverlay: {
       color: 'rgba(0, 0, 0, 0)',
-      symbolColor: '#8a8a8a',
+      symbolColor: colors.muted,
       height: TITLEBAR_HEIGHT,
     },
     webPreferences: {
@@ -970,7 +1004,7 @@ function createMainWindow() {
     `-webkit-app-region: drag` band the renderer draws. Chromium collects those
     rectangles once and caches them, and a maximise / restore / re-show can
     leave that cache pointing at the old frame — at which point the titlebar
-    looks the same and drags nothing. `AppTitlebar` listens for this and
+    looks the same and drags nothing. `DesktopIntegration` listens for this and
     re-asserts the region, which forces the collection to run again.
 
     `show` is in the list because the close button hides the window to the tray
@@ -991,20 +1025,20 @@ function createMainWindow() {
   // 'close' rather than 'closed': the window still has bounds to read here.
   mainWindow.on('close', () => persistWindowState(mainWindow));
 
-  const splashHtml = `data:text/html;charset=utf-8,
+  const splashHtml = `
     <html>
       <head><meta charset="utf-8"><title>52hzAgent Studio</title></head>
-      <body style="background:#09090b;color:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;margin:0;user-select:none;-webkit-user-select:none;overflow:hidden;">
+      <body style="background:${colors.background};color:${colors.text};font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;margin:0;user-select:none;-webkit-user-select:none;overflow:hidden;">
         <div style="display:flex;flex-direction:column;align-items:center;gap:16px;">
-          <div style="width:36px;height:36px;border:3px solid rgba(255,255,255,0.12);border-top-color:#3b82f6;border-radius:50%;animation:spin 0.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;"></div>
-          <div style="font-size:15px;font-weight:600;letter-spacing:-0.01em;color:#f4f4f5;">52hzAgent Studio</div>
-          <div style="font-size:12px;color:#71717a;">正在连接本地服务...</div>
+          <div style="width:36px;height:36px;border:3px solid color-mix(in srgb, currentColor 14%, transparent);border-top-color:#3b82f6;border-radius:50%;animation:spin 0.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;"></div>
+          <div style="font-size:15px;font-weight:600;letter-spacing:-0.01em;">52hzAgent Studio</div>
+          <div style="font-size:12px;color:${colors.muted};">正在连接本地服务...</div>
         </div>
         <style>@keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }</style>
       </body>
     </html>
   `;
-  mainWindow.loadURL(splashHtml);
+  mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(splashHtml)}`);
 
   // Download lifecycle & OS Taskbar progress
   mainWindow.webContents.session.on('will-download', (_event, item) => {
@@ -1661,31 +1695,22 @@ ipcMain.on('window-close', () => {
 });
 ipcMain.handle('window-is-maximized', () => mainWindow?.isMaximized() ?? false);
 
-ipcMain.on('window-titlebar-symbol-color', (_event, color) => {
-  // `setTitleBarOverlay` is Windows/Linux-only and throws on macOS, where the
-  // traffic lights follow the system appearance anyway.
-  if (process.platform === 'darwin' || !mainWindow || mainWindow.isDestroyed()) return;
-  // The value crosses the context bridge from the renderer, so it is validated
-  // rather than passed through to a native API.
-  if (typeof color !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(color)) return;
-  try {
-    mainWindow.setTitleBarOverlay({
-      color: 'rgba(0, 0, 0, 0)',
-      symbolColor: color,
-      height: TITLEBAR_HEIGHT,
-    });
-  } catch (e) {
-    console.warn('[52hzAgents] setTitleBarOverlay failed:', e.message);
-  }
+ipcMain.on('get-window-theme-sync', (event) => {
+  event.returnValue = themePreference;
 });
 
-ipcMain.on('window-theme-changed', (_event, theme) => {
-  if (theme === 'light' || theme === 'dark' || theme === 'system') {
-    try {
-      nativeTheme.themeSource = theme;
-    } catch (e) {
-      console.warn('[52hzAgents] theme sync failed:', e.message);
-    }
+ipcMain.on('window-theme-changed', (event, theme) => {
+  if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) return;
+  if (!isThemeSource(theme) || theme === themePreference) return;
+
+  themePreference = theme;
+  nativeTheme.themeSource = theme;
+  try {
+    const tempFile = `${THEME_STATE_FILE}.tmp`;
+    fs.writeFileSync(tempFile, JSON.stringify({ theme }), 'utf8');
+    fs.renameSync(tempFile, THEME_STATE_FILE);
+  } catch (e) {
+    logToFile('WARN', 'Failed to save theme preference:', e.message);
   }
 });
 
@@ -1878,6 +1903,8 @@ if (!gotTheLock) {
 
 app.whenReady().then(async () => {
   if (!gotTheLock) return;
+  nativeTheme.themeSource = themePreference ?? 'dark';
+  nativeTheme.on('updated', updateWindowColors);
   if (process.platform === 'win32') {
     app.setAppUserModelId('com.52hzagents.app');
 

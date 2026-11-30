@@ -4,13 +4,13 @@ import React, { createContext, useContext, useCallback, useEffect, useMemo, useR
 import { runUndoable } from '@/lib/undoable';
 import { toast } from '@/lib/toast';
 import { workspaceApi } from './api';
+import { getProjectName } from './project-workspace';
 import { capture, group } from './analytics';
 import { useOpenAgentsAuth } from './openagents-auth-context';
 import { generateUserId, getStoredIdentity, storeIdentity } from './identity';
 import { networkAgentToWorkspaceAgent, networkChannelToSession } from './types';
-import type { TodoPatch, TodoWritePayload } from './api/planning';
-import type { BrowserPersistentContext, BrowserTab, DMConversation, KnowledgeEntry, NotificationItem, OnlineUser, RoutineItem, TimerItem, TodoItem, Workspace, WorkspaceAgent, WorkspaceFile, WorkspaceIdentity, WorkspaceSession } from './types';
-import { stripAddressPrefix, isAgentAddress } from '@/lib/types';
+import type { DMConversation, OnlineUser, Workspace, WorkspaceAgent, WorkspaceFile, WorkspaceIdentity, WorkspaceSession } from './types';
+import { stripAddressPrefix } from '@/lib/types';
 import { moveThreadProfile } from './agent-profiles';
 import { hydrateAgentModels, parseReportedModels } from '@/lib/agent-model-store';
 
@@ -185,7 +185,7 @@ interface WorkspaceContextValue {
   loading: boolean;
   /**
    * Live-event stream health. The workspace is a realtime surface: agent
-   * status, task changes, routines and notifications all arrive over one SSE
+   * status and turn updates arrive over one SSE
    * connection. When it drops, nothing in the UI changes — it just quietly
    * stops being true — so the state has to be observable.
    */
@@ -212,6 +212,7 @@ interface WorkspaceContextValue {
   /** Active project folder filter for sessions in sidebar/workbench (null means universal / all projects) */
   activeProjectDir: string | null;
   setActiveProjectDir: (dir: string | null) => void;
+  openProject: (dir: string) => Promise<void>;
   /** Read-and-clear: was the most recent setCurrentSessionId asked to skip auto-focus? */
   consumeSkipFocus: () => boolean;
   setSelectedFileId: (id: string | null) => void;
@@ -243,93 +244,8 @@ interface WorkspaceContextValue {
    * thing they can see.
    */
   deleteFileUndoable: (fileId: string, displayName: string) => void;
-  browserTabs: BrowserTab[];
-  selectedBrowserTabId: string | null;
-  setSelectedBrowserTabId: (id: string | null) => void;
-  refreshBrowserTabs: () => Promise<void>;
-  openBrowserTab: (url?: string, contextId?: string) => Promise<BrowserTab>;
-  closeBrowserTab: (tabId: string) => Promise<void>;
-  navigateBrowserTab: (tabId: string, url: string) => Promise<BrowserTab>;
-  reconnectBrowserTab: (tabId: string) => Promise<BrowserTab>;
-  browserContexts: BrowserPersistentContext[];
-  refreshBrowserContexts: () => Promise<void>;
-  persistBrowserTab: (tabId: string, name: string) => Promise<BrowserPersistentContext>;
-  unpersistBrowserTab: (tabId: string) => Promise<void>;
-  deleteBrowserContext: (contextId: string) => Promise<void>;
-  openBrowserTabWithContext: (contextId: string, url?: string) => Promise<BrowserTab>;
   dmConversations: DMConversation[];
   refreshDMConversations: () => Promise<void>;
-  todos: TodoItem[];
-  refreshTodos: () => Promise<void>;
-  replaceTodos: (params: {
-    source: string;
-    channel: string;
-    threadId?: string;
-    todos: TodoWritePayload[];
-  }) => Promise<void>;
-  /** Appends one task without rewriting the channel's whole list. */
-  createTodo: (params: {
-    source: string;
-    channel: string;
-    threadId?: string;
-    todo: TodoWritePayload;
-  }) => Promise<TodoItem>;
-  /** Updates a single task, applied optimistically and rolled back on failure. */
-  updateTodo: (todoId: string, patch: TodoPatch) => Promise<void>;
-  deleteTodo: (todoId: string) => Promise<void>;
-  timers: TimerItem[];
-  refreshTimers: () => Promise<void>;
-  createTimer: (params: {
-    source: string;
-    channel: string;
-    message: string;
-    delaySeconds: number;
-    threadId?: string;
-  }) => Promise<void>;
-  cancelTimer: (timerId: string) => Promise<void>;
-  routines: RoutineItem[];
-  routinesLoaded: boolean;
-  refreshRoutines: () => Promise<void>;
-  createRoutine: (params: {
-    name: string;
-    message: string;
-    source: string;
-    hour?: number;
-    minute?: number;
-    days?: number[];
-    interval_minutes?: number;
-    timezone?: string;
-    context?: string;
-    conversation_history?: string;
-  }) => Promise<void>;
-  updateRoutine: (
-    routineId: string,
-    patch: {
-      name?: string;
-      message?: string;
-      context?: string;
-      scheduleMode?: 'daily' | 'interval';
-      hour?: number;
-      minute?: number;
-      days?: number[];
-      intervalMinutes?: number;
-      timezone?: string;
-    }
-  ) => Promise<void>;
-  toggleRoutine: (routineId: string) => Promise<void>;
-  triggerRoutine: (routineId: string) => Promise<void>;
-  cancelRoutine: (routineId: string) => Promise<void>;
-  knowledge: KnowledgeEntry[];
-  refreshKnowledge: () => Promise<void>;
-  createKnowledge: (params: { title: string; content: string; description?: string; category?: string }) => Promise<KnowledgeEntry>;
-  updateKnowledge: (entryId: string, params: { title?: string; content?: string; description?: string; category?: string }) => Promise<KnowledgeEntry>;
-  deleteKnowledge: (entryId: string) => Promise<void>;
-  notifications: NotificationItem[];
-  unreadNotificationCount: number;
-  refreshNotifications: () => Promise<void>;
-  markNotificationRead: (id: string) => Promise<void>;
-  markAllNotificationsRead: () => Promise<void>;
-  dismissNotification: (id: string) => Promise<void>;
   notificationSound: boolean;
   setNotificationSound: (enabled: boolean) => void;
 }
@@ -486,22 +402,8 @@ export function WorkspaceProvider({
         }
       } catch {}
     }
-    if (dir) {
-      // Find the last active session for this project directory
-      let targetSessionId: string | null = null;
-      if (typeof window !== 'undefined') {
-        try {
-          targetSessionId = localStorage.getItem(`last_session_for_${dir}`);
-        } catch {}
-      }
-      const existingInDir = sessionsRef.current.filter((s) => s.workingDir === dir && s.status !== 'deleted' && s.status !== 'archived');
-      if (targetSessionId && existingInDir.some((s) => s.sessionId === targetSessionId)) {
-        setCurrentSessionId(targetSessionId);
-      } else if (existingInDir.length > 0) {
-        setCurrentSessionId(existingInDir[0].sessionId);
-      }
-    }
-  }, [setCurrentSessionId]);
+  }, []);
+
   const consumeSkipFocus = useCallback(() => {
     const v = skipFocusRef.current;
     skipFocusRef.current = false;
@@ -524,17 +426,7 @@ export function WorkspaceProvider({
   const [files, setFiles] = useState<WorkspaceFile[]>([]);
   const [selectedFileId, setSelectedFileId] = useState<string | null>(null);
   const [currentFilePath, setCurrentFilePath] = useState('');
-  const [browserTabs, setBrowserTabs] = useState<BrowserTab[]>([]);
-  const [selectedBrowserTabId, setSelectedBrowserTabId] = useState<string | null>(null);
-  const [browserContexts, setBrowserContexts] = useState<BrowserPersistentContext[]>([]);
   const [dmConversations, setDMConversations] = useState<DMConversation[]>([]);
-  const [todos, setTodos] = useState<TodoItem[]>([]);
-  const [timers, setTimers] = useState<TimerItem[]>([]);
-  const [routines, setRoutines] = useState<RoutineItem[]>([]);
-  const [routinesLoaded, setRoutinesLoaded] = useState(false);
-  const [knowledge, setKnowledge] = useState<KnowledgeEntry[]>([]);
-  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
-  const [unreadNotificationCount, setUnreadNotificationCount] = useState(0);
   const [manuallyRenamedSessions, setManuallyRenamedSessions] = useState<Set<string>>(new Set());
 
   const [userSentMessageTimestamps, setUserSentMessageTimestamps] = useState<Record<string, number>>(() => {
@@ -559,35 +451,6 @@ export function WorkspaceProvider({
       return next;
     });
   }, [workspaceId]);
-
-  // Auto-select browser tabs for split browser view:
-  // - On first load: select the most recently created agent tab (if any)
-  // - On subsequent polls: select any newly appearing tab
-  const prevTabIdsRef = useRef<Set<string>>(new Set());
-  const initialSelectDoneRef = useRef(false);
-  useEffect(() => {
-    if (browserTabs.length === 0) return;
-    const currentIds = new Set(browserTabs.map(t => t.id));
-    const prevIds = prevTabIdsRef.current;
-
-    if (!initialSelectDoneRef.current) {
-      // First load — pick the most recent agent-opened tab if nothing is selected
-      initialSelectDoneRef.current = true;
-      if (!selectedBrowserTabId) {
-        const agentTabs = browserTabs.filter(t => isAgentAddress(t.createdBy));
-        if (agentTabs.length > 0) {
-          setSelectedBrowserTabId(agentTabs[agentTabs.length - 1].id);
-        }
-      }
-    } else {
-      // Subsequent polls — auto-select any newly appearing tab
-      const newTabs = browserTabs.filter(t => !prevIds.has(t.id));
-      if (newTabs.length > 0) {
-        setSelectedBrowserTabId(newTabs[newTabs.length - 1].id);
-      }
-    }
-    prevTabIdsRef.current = currentIds;
-  }, [browserTabs]);
 
   // Notification sound — client-side preference stored in localStorage
   const [notificationSound, _setNotificationSound] = useState(false);
@@ -827,16 +690,7 @@ export function WorkspaceProvider({
       })
     );
 
-    // Stopping the agents is not the same as stopping the relay chain. A
-    // pipeline left in `running` resumes the moment the stopped agent's last
-    // message lands, because that is what advances it to the next step -- so
-    // pressing stop would visibly hand the work to another agent. Halt the
-    // chain for every session being stopped, alongside the agent controls.
-    const haltPipelines = () => Promise.allSettled(
-      sessionIds.map((sid) => workspaceApi.haltChannelPipeline(sid))
-    );
-
-    await Promise.allSettled([sendStop(), haltPipelines()]);
+    await sendStop();
 
     window.setTimeout(() => {
       setStoppingSessionIds((prevStopping) => {
@@ -1163,212 +1017,6 @@ export function WorkspaceProvider({
     }
   }, []);
 
-  const refreshTodos = useCallback(async () => {
-    try {
-      const result = await workspaceApi.listTodos();
-      setTodos(result.todos);
-    } catch {
-      // Non-critical
-    }
-  }, []);
-
-  const replaceTodos = useCallback(async (params: {
-    source: string;
-    channel: string;
-    threadId?: string;
-    todos: TodoWritePayload[];
-  }) => {
-    await workspaceApi.replaceTodos(params);
-    await refreshTodos();
-  }, [refreshTodos]);
-
-  const createTodo = useCallback(async (params: {
-    source: string;
-    channel: string;
-    threadId?: string;
-    todo: TodoWritePayload;
-  }) => {
-    const created = await workspaceApi.createTodo(params);
-    setTodos((prev) => [...prev.filter((t) => t.id !== created.id), created]);
-    return created;
-  }, []);
-
-  // Single-task edits apply locally first. A status or priority toggle should
-  // land on the row the moment it is clicked; waiting for the round trip plus a
-  // full list refetch made every click feel like a page load.
-  const updateTodo = useCallback(async (todoId: string, patch: TodoPatch) => {
-    let previous: TodoItem | undefined;
-    setTodos((prev) => {
-      previous = prev.find((t) => t.id === todoId);
-      return prev.map((t) => (t.id === todoId ? { ...t, ...patch } as TodoItem : t));
-    });
-    try {
-      const saved = await workspaceApi.updateTodo(todoId, patch);
-      setTodos((prev) => prev.map((t) => (t.id === todoId ? saved : t)));
-    } catch (err) {
-      // Put the row back exactly as it was rather than leaving a lie on screen.
-      if (previous) {
-        const restore = previous;
-        setTodos((prev) => prev.map((t) => (t.id === todoId ? restore : t)));
-      }
-      void refreshTodos();
-      throw err;
-    }
-  }, [refreshTodos]);
-
-  const deleteTodo = useCallback(async (todoId: string) => {
-    let previous: TodoItem[] = [];
-    setTodos((prev) => {
-      previous = prev;
-      return prev.filter((t) => t.id !== todoId);
-    });
-    try {
-      await workspaceApi.deleteTodo(todoId);
-    } catch (err) {
-      setTodos(previous);
-      throw err;
-    }
-  }, []);
-
-  const refreshTimers = useCallback(async () => {
-    try {
-      const result = await workspaceApi.listTimers();
-      setTimers(result.timers);
-    } catch {
-      // Non-critical
-    }
-  }, []);
-
-  const createTimer = useCallback(async (params: {
-    source: string;
-    channel: string;
-    message: string;
-    delaySeconds: number;
-    threadId?: string;
-  }) => {
-    await workspaceApi.createTimer(params);
-    await refreshTimers();
-  }, [refreshTimers]);
-
-  const cancelTimer = useCallback(async (timerId: string) => {
-    await workspaceApi.cancelTimer(timerId);
-    await refreshTimers();
-  }, [refreshTimers]);
-
-  const refreshRoutines = useCallback(async () => {
-    try {
-      const result = await workspaceApi.listRoutines();
-      setRoutines(result.routines);
-      setRoutinesLoaded(true);
-    } catch {
-      // Non-critical
-      setRoutinesLoaded(true);
-    }
-  }, []);
-
-  const createRoutine = useCallback(async (params: {
-    name: string;
-    message: string;
-    source: string;
-    hour?: number;
-    minute?: number;
-    days?: number[];
-    interval_minutes?: number;
-    timezone?: string;
-    context?: string;
-    conversation_history?: string;
-  }) => {
-    await workspaceApi.createRoutine(params);
-    await refreshRoutines();
-  }, [refreshRoutines]);
-
-  const updateRoutine = useCallback(async (
-    routineId: string,
-    patch: {
-      name?: string;
-      message?: string;
-      context?: string;
-      scheduleMode?: 'daily' | 'interval';
-      hour?: number;
-      minute?: number;
-      days?: number[];
-      intervalMinutes?: number;
-      timezone?: string;
-    }
-  ) => {
-    const saved = await workspaceApi.updateRoutine(routineId, patch);
-    setRoutines((prev) => prev.map((r) => (r.id === routineId ? saved : r)));
-  }, []);
-
-  const toggleRoutine = useCallback(async (routineId: string) => {
-    // Pause/resume is a single visible state flip; show it immediately and let
-    // the server response correct the recomputed next-run time.
-    setRoutines((prev) =>
-      prev.map((r) =>
-        r.id === routineId ? { ...r, status: r.status === 'paused' ? 'active' : 'paused' } : r
-      )
-    );
-    try {
-      const saved = await workspaceApi.toggleRoutine(routineId);
-      setRoutines((prev) => prev.map((r) => (r.id === routineId ? saved : r)));
-    } catch (err) {
-      await refreshRoutines();
-      throw err;
-    }
-  }, [refreshRoutines]);
-
-  const triggerRoutine = useCallback(async (routineId: string) => {
-    await workspaceApi.triggerRoutine(routineId);
-    await refreshRoutines();
-    await refreshTodos();
-  }, [refreshRoutines, refreshTodos]);
-
-  const cancelRoutine = useCallback(async (routineId: string) => {
-    await workspaceApi.cancelRoutine(routineId);
-    setRoutines((prev) => prev.filter((r) => r.id !== routineId));
-  }, []);
-
-  const refreshNotifications = useCallback(async () => {
-    try {
-      const result = await workspaceApi.listNotifications();
-      setNotifications(result.notifications);
-      setUnreadNotificationCount(result.unreadCount);
-    } catch {
-      // Non-critical
-    }
-  }, []);
-
-  const markNotificationRead = useCallback(async (id: string) => {
-    setNotifications((prev) => prev.map((n) => n.id === id ? { ...n, isRead: true } : n));
-    setUnreadNotificationCount((prev) => Math.max(0, prev - 1));
-    try {
-      await workspaceApi.markNotificationRead(id);
-    } catch {
-      await refreshNotifications();
-    }
-  }, [refreshNotifications]);
-
-  const markAllNotificationsRead = useCallback(async () => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
-    setUnreadNotificationCount(0);
-    try {
-      await workspaceApi.markAllNotificationsRead();
-    } catch {
-      await refreshNotifications();
-    }
-  }, [refreshNotifications]);
-
-  const dismissNotification = useCallback(async (id: string) => {
-    const wasUnread = notifications.find((n) => n.id === id && !n.isRead);
-    setNotifications((prev) => prev.filter((n) => n.id !== id));
-    if (wasUnread) setUnreadNotificationCount((prev) => Math.max(0, prev - 1));
-    try {
-      await workspaceApi.dismissNotification(id);
-    } catch {
-      await refreshNotifications();
-    }
-  }, [notifications, refreshNotifications]);
-
   // Collaboration and sidebar state is persisted server-side. Poll these
   // lightweight resources so updates from other agents are reflected even if the
   // browser was not attached to the channel that emitted the state event.
@@ -1420,32 +1068,6 @@ export function WorkspaceProvider({
       stopTimer();
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, []);
-
-  const refreshKnowledge = useCallback(async () => {
-    try {
-      const result = await workspaceApi.listKnowledge();
-      setKnowledge(result.entries);
-    } catch {
-      // Non-critical
-    }
-  }, []);
-
-  const createKnowledge = useCallback(async (params: { title: string; content: string; description?: string; category?: string }) => {
-    const entry = await workspaceApi.createKnowledge(params);
-    await refreshKnowledge();
-    return entry;
-  }, [refreshKnowledge]);
-
-  const updateKnowledge = useCallback(async (entryId: string, params: { title?: string; content?: string; description?: string; category?: string }) => {
-    const entry = await workspaceApi.updateKnowledge(entryId, params);
-    await refreshKnowledge();
-    return entry;
-  }, [refreshKnowledge]);
-
-  const deleteKnowledge = useCallback(async (entryId: string) => {
-    await workspaceApi.deleteKnowledge(entryId);
-    setKnowledge((prev) => prev.filter((k) => k.id !== entryId));
   }, []);
 
   const uploadFile = useCallback(async (file: File) => {
@@ -1503,78 +1125,6 @@ export function WorkspaceProvider({
       errorMessage: `Could not delete ${displayName}`,
     });
   }, []);
-
-  const refreshBrowserTabs = useCallback(async () => {
-    try {
-      const result = await workspaceApi.listBrowserTabs();
-      setBrowserTabs(result.tabs);
-    } catch {
-      // Non-critical
-    }
-  }, []);
-
-  const openBrowserTab = useCallback(async (url = 'about:blank') => {
-    const tab = await workspaceApi.openBrowserTab(url);
-    await refreshBrowserTabs();
-    return tab;
-  }, [refreshBrowserTabs]);
-
-  const closeBrowserTab = useCallback(async (tabId: string) => {
-    await workspaceApi.closeBrowserTab(tabId);
-    setBrowserTabs((prev) => prev.filter((t) => t.id !== tabId));
-    if (selectedBrowserTabId === tabId) setSelectedBrowserTabId(null);
-  }, [selectedBrowserTabId]);
-
-  const navigateBrowserTab = useCallback(async (tabId: string, url: string) => {
-    const tab = await workspaceApi.navigateBrowserTab(tabId, url);
-    setBrowserTabs((prev) => prev.map((t) => (t.id === tabId ? tab : t)));
-    return tab;
-  }, []);
-
-  const reconnectBrowserTab = useCallback(async (tabId: string) => {
-    const tab = await workspaceApi.reconnectBrowserTab(tabId);
-    setBrowserTabs((prev) => prev.map((t) => (t.id === tabId ? tab : t)));
-    return tab;
-  }, []);
-
-  const refreshBrowserContexts = useCallback(async () => {
-    try {
-      const result = await workspaceApi.listBrowserContexts();
-      setBrowserContexts(result.contexts);
-    } catch {
-      // Non-critical
-    }
-  }, []);
-
-  const persistBrowserTab = useCallback(async (tabId: string, name: string) => {
-    const result = await workspaceApi.persistBrowserTab(tabId, name);
-    // Update the tab in state with the new context_id
-    setBrowserTabs((prev) => prev.map((t) => (t.id === tabId ? result.tab : t)));
-    // Add the new context to state
-    setBrowserContexts((prev) => [result.context, ...prev]);
-    return result.context;
-  }, []);
-
-  const unpersistBrowserTab = useCallback(async (tabId: string) => {
-    const updatedTab = await workspaceApi.unpersistBrowserTab(tabId);
-    setBrowserTabs((prev) => prev.map((t) => (t.id === tabId ? updatedTab : t)));
-    // Refresh contexts to remove the deleted one
-    await refreshBrowserContexts();
-  }, [refreshBrowserContexts]);
-
-  const deleteBrowserContext = useCallback(async (contextId: string) => {
-    await workspaceApi.deleteBrowserContext(contextId);
-    setBrowserContexts((prev) => prev.filter((c) => c.id !== contextId));
-    // Clear context_id from any tabs that referenced it
-    setBrowserTabs((prev) => prev.map((t) => (t.contextId === contextId ? { ...t, contextId: null } : t)));
-  }, []);
-
-  const openBrowserTabWithContext = useCallback(async (contextId: string, url = 'about:blank') => {
-    const tab = await workspaceApi.openBrowserTab(url, contextId);
-    await refreshBrowserTabs();
-    setSelectedBrowserTabId(tab.id);
-    return tab;
-  }, [refreshBrowserTabs]);
 
   const refreshDMConversations = useCallback(async () => {
     try {
@@ -1834,32 +1384,6 @@ export function WorkspaceProvider({
                 break;
               }
 
-              case 'workspace.routine.failed':
-              case 'workspace.routine.completed':
-              case 'workspace.routine.created':
-              case 'workspace.routine.updated': {
-                void refreshRoutines();
-                break;
-              }
-
-              case 'workspace.todos.updated':
-              case 'workspace.todos.deleted': {
-                void refreshTodos();
-                break;
-              }
-
-              case 'workspace.timer.created':
-              case 'workspace.timer.fired': {
-                void refreshTimers();
-                break;
-              }
-
-              case 'workspace.notification.created':
-              case 'workspace.notification.read':
-              case 'workspace.notification.dismissed': {
-                void refreshNotifications();
-                break;
-              }
             }
           } catch {
             // Ignore malformed event frame
@@ -1928,7 +1452,7 @@ export function WorkspaceProvider({
       if (eventSource) eventSource.close();
       if (reconnectTimeout) clearTimeout(reconnectTimeout);
     };
-  }, [workspaceId, refreshDiscovery, refreshRoutines, refreshTodos, refreshTimers, refreshNotifications]);
+  }, [workspaceId, refreshDiscovery]);
 
 
   const createSession = useCallback(async (opts?: { title?: string; master?: string; participants?: string[]; resumeFrom?: string; workingDir?: string; orchestrationMode?: string }) => {
@@ -1959,6 +1483,26 @@ export function WorkspaceProvider({
     setCurrentSessionId(draft.sessionId);
     return draft;
   }, [agents, workspaceId, setCurrentSessionId]);
+
+  const openProject = useCallback(async (dir: string) => {
+    setActiveProjectDir(dir);
+    const draft = draftSessionRef.current;
+    if (draft?.workingDir === dir && currentSessionIdRef.current === draft.sessionId) return;
+
+    let lastSessionId: string | null = null;
+    try {
+      lastSessionId = localStorage.getItem(`last_session_for_${dir}`);
+    } catch {}
+    const projectSessions = sessionsRef.current.filter(
+      (session) => session.workingDir === dir && session.status === 'active',
+    );
+    const existing = projectSessions.find((session) => session.sessionId === lastSessionId) ?? projectSessions[0];
+    if (existing) {
+      setCurrentSessionId(existing.sessionId);
+    } else {
+      await createSession({ workingDir: dir, title: `Workspace in ${getProjectName(dir)}` });
+    }
+  }, [createSession, setActiveProjectDir, setCurrentSessionId]);
 
   const materializingRef = useRef<{ draftId: string; promise: Promise<string> } | null>(null);
   const materializeDraft = useCallback((draftId: string): Promise<string> => {
@@ -2336,76 +1880,25 @@ export function WorkspaceProvider({
     uploadFile,
     deleteFile,
     deleteFileUndoable,
-    browserTabs,
-    selectedBrowserTabId,
-    setSelectedBrowserTabId,
-    refreshBrowserTabs,
-    openBrowserTab,
-    closeBrowserTab,
-    navigateBrowserTab,
-    reconnectBrowserTab,
-    browserContexts,
-    refreshBrowserContexts,
-    persistBrowserTab,
-    unpersistBrowserTab,
-    deleteBrowserContext,
-    openBrowserTabWithContext,
     dmConversations,
     refreshDMConversations,
-    todos,
-    refreshTodos,
-    replaceTodos,
-    createTodo,
-    updateTodo,
-    deleteTodo,
-    timers,
-    refreshTimers,
-    createTimer,
-    cancelTimer,
-    routines,
-    routinesLoaded,
-    refreshRoutines,
-    createRoutine,
-    updateRoutine,
-    toggleRoutine,
-    triggerRoutine,
-    cancelRoutine,
-    knowledge,
-    refreshKnowledge,
-    createKnowledge,
-    updateKnowledge,
-    deleteKnowledge,
-    notifications,
-    unreadNotificationCount,
-    refreshNotifications,
-    markNotificationRead,
-    markAllNotificationsRead,
-    dismissNotification,
     notificationSound,
     setNotificationSound,
     realtimeStatus,
     reconnectRealtime,
     activeProjectDir,
     setActiveProjectDir,
+    openProject,
   }), [
     workspace, workspaceId, effectiveToken, agents, setAgents, currentUser, setUserName, onlineUsers, sessions, files,
-    selectedFileId, currentSessionId, activeProjectDir, setActiveProjectDir, loading, error, lastMessageBySession, activeSessionIds, workingAgentNames,
+    selectedFileId, currentSessionId, activeProjectDir, setActiveProjectDir, openProject, loading, error, lastMessageBySession, activeSessionIds, workingAgentNames,
     stoppingSessionIds, completedSessionIds, monitorMode, acknowledgeCompletion, agentModes,
     updateLastMessage, setSessionActive, updateAgentMode, stopAllAgents, setCurrentSessionId,
     consumeSkipFocus, setSelectedFileId, currentFilePath, setCurrentFilePath, createSession, draftSession, materializeDraft,
     renameSession, updateSession, moveSessionToFolder, addParticipant, removeParticipant, setSessionMaster,
     setSessionOrchestration, renameWorkspace, refreshWorkspace, refreshAgents, refreshFiles,
-    uploadFile, deleteFile, deleteFileUndoable, browserTabs, selectedBrowserTabId, setSelectedBrowserTabId,
-    refreshBrowserTabs, openBrowserTab, closeBrowserTab, navigateBrowserTab,
-    reconnectBrowserTab, browserContexts, refreshBrowserContexts, persistBrowserTab,
-    unpersistBrowserTab, deleteBrowserContext, openBrowserTabWithContext, dmConversations,
-    refreshDMConversations, todos, refreshTodos, replaceTodos, createTodo, updateTodo, deleteTodo,
-    timers, refreshTimers, createTimer, cancelTimer, routines, routinesLoaded, refreshRoutines,
-    createRoutine, updateRoutine, toggleRoutine, triggerRoutine, cancelRoutine, knowledge,
-    refreshKnowledge, createKnowledge, updateKnowledge, deleteKnowledge, notifications,
-    unreadNotificationCount, refreshNotifications, markNotificationRead, markAllNotificationsRead,
-    dismissNotification, notificationSound, setNotificationSound,
-    realtimeStatus, reconnectRealtime,
+    uploadFile, deleteFile, deleteFileUndoable, dmConversations, refreshDMConversations,
+    notificationSound, setNotificationSound, realtimeStatus, reconnectRealtime,
   ]);
 
   return (

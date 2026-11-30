@@ -63,6 +63,9 @@ interface LayoutState {
   toggleDetailExpanded: () => void;
   activeRightTab: RightPanelTab;
   setActiveRightTab: (tab: RightPanelTab) => void;
+  agentConnectOpen: boolean;
+  setAgentConnectOpen: (open: boolean) => void;
+  openAgentConnect: () => void;
   newThreadOpen: boolean;
   setNewThreadOpen: (v: boolean) => void;
   openNewThread: () => void;
@@ -186,6 +189,9 @@ export function LayoutProvider({ children }: { children: ReactNode }) {
     writeLayout({ activeRightTab: tab });
   }, []);
 
+  const [agentConnectOpen, setAgentConnectOpen] = useState(false);
+  const openAgentConnect = useCallback(() => setAgentConnectOpen(true), []);
+
   const [newThreadOpen, setNewThreadOpen] = useState(false);
   const openNewThread = useCallback(() => setNewThreadOpen(true), []);
 
@@ -260,6 +266,9 @@ export function LayoutProvider({ children }: { children: ReactNode }) {
     toggleDetailExpanded,
     activeRightTab,
     setActiveRightTab,
+    agentConnectOpen,
+    setAgentConnectOpen,
+    openAgentConnect,
     newThreadOpen,
     setNewThreadOpen,
     openNewThread,
@@ -269,7 +278,7 @@ export function LayoutProvider({ children }: { children: ReactNode }) {
     settingsTab, setSettingsTab, openSettings,
     selectedAgentName, isAgentPanelOpen, mobilePane, openMobileDetail,
     openMobileList, isDetailExpanded, toggleDetailExpanded,
-    activeRightTab, setActiveRightTab, newThreadOpen, openNewThread,
+    activeRightTab, setActiveRightTab, agentConnectOpen, openAgentConnect, newThreadOpen, openNewThread,
   ]);
 
   return (

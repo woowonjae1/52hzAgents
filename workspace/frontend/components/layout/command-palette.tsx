@@ -4,7 +4,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useLayout, ViewMode } from './layout-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { useGitStatus } from '@/lib/use-git-status';
-import { useTheme } from 'next-themes';
+import { useThemeToggle } from '@/components/motion/theme-toggle';
 import {
   Search,
   Bot,
@@ -63,9 +63,7 @@ export type CommandCategory =
   | 'Navigation'
   | 'Actions'
   | 'Sessions'
-  | 'Files'
-  | 'Tasks'
-  | 'Knowledge';
+  | 'Files';
 
 export type CommandBarPageId = 'root' | 'projects' | 'git' | 'sessions' | 'actions';
 
@@ -139,13 +137,10 @@ export function CommandPalette() {
     currentUser,
     sessions,
     files,
-    todos,
-    knowledge,
     setCurrentSessionId,
     setSelectedFileId,
     workspaceId,
-    createSession,
-    setActiveProjectDir,
+    openProject,
   } = useWorkspace();
 
   const activeSession = useMemo(
@@ -158,7 +153,7 @@ export function CommandPalette() {
       : null
   );
 
-  const { theme, setTheme } = useTheme();
+  const { resolvedTheme, toggleTheme } = useThemeToggle();
 
   const currentPage = pageStack[pageStack.length - 1];
 
@@ -258,8 +253,7 @@ export function CommandPalette() {
           const dir = await browseForFolder();
           if (dir) {
             rememberWorkingDir(dir);
-            const s = await createSession({ workingDir: dir, title: `Workspace in ${basename(dir)}` });
-            setCurrentSessionId(s.sessionId);
+            await openProject(dir);
             setViewMode('threads');
             toast.success(`Opened repository: ${basename(dir)}`);
           }
@@ -286,17 +280,7 @@ export function CommandPalette() {
           ),
           badge: isCurrent ? 'Active Project' : undefined,
           action: async () => {
-            setActiveProjectDir(path);
-            const match = sessions.find((s) => s.workingDir === path);
-            if (match) {
-              const stored = typeof window !== 'undefined' ? localStorage.getItem(`last_session_for_${path}`) : null;
-              if (!stored) {
-                setCurrentSessionId(match.sessionId);
-              }
-            } else {
-              const s = await createSession({ workingDir: path, title: `Workspace in ${name}` });
-              setCurrentSessionId(s.sessionId);
-            }
+            await openProject(path);
             setViewMode('threads');
             toast.info(`Switched to project: ${name}`);
           },
@@ -428,10 +412,10 @@ export function CommandPalette() {
       {
         id: 'act-theme',
         category: 'Actions',
-        title: `Switch Theme to ${theme === 'dark' ? 'Light' : 'Obsidian Dark'}`,
+        title: `Switch Theme to ${resolvedTheme === 'light' ? 'Dark' : 'Light'}`,
         subtitle: 'Toggle between light and dark theme',
-        icon: theme === 'dark' ? <Sun className="size-4 text-foreground-muted" /> : <Moon className="size-4 text-foreground-muted" />,
-        action: () => setTheme(theme === 'dark' ? 'light' : 'dark'),
+        icon: resolvedTheme !== 'light' ? <Sun className="size-4 text-foreground-muted" /> : <Moon className="size-4 text-foreground-muted" />,
+        action: toggleTheme,
       },
       {
         id: 'act-sidebar',
@@ -533,9 +517,9 @@ export function CommandPalette() {
     openNewThread,
     openSettings,
     sidebarToggle,
-    createSession,
-    theme,
-    setTheme,
+    openProject,
+    resolvedTheme,
+    toggleTheme,
     isMobile,
     openMobileDetail,
     currentPage,

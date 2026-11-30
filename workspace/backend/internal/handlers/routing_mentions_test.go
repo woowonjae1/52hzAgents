@@ -82,3 +82,16 @@ func TestDynamicRoutesSingleMentionDeterministically(t *testing.T) {
 		t.Fatalf("targets = %v, want [codex-agent]", targets)
 	}
 }
+
+func TestMentionAddsAgentToChannelForLaterMessages(t *testing.T) {
+	workspace, channel := setupMentionRouting(t, "dynamic", "codex-agent", "claude-agent")
+	if err := db.DB.Where("channel_id = ?", channel.ID).Delete(&models.ChannelMember{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if targets := mentionTargets(t, workspace.ID, "@claude-agent review this"); len(targets) != 1 || targets[0] != "claude-agent" {
+		t.Fatalf("mention targets = %v, want claude-agent", targets)
+	}
+	if targets := mentionTargets(t, workspace.ID, "follow up"); len(targets) != 1 || targets[0] != "claude-agent" {
+		t.Fatalf("follow-up targets = %v, want the newly added claude-agent", targets)
+	}
+}

@@ -64,9 +64,7 @@ import type { WorkspaceMessage } from '@/lib/types';
 import { conversationFilename, downloadTextFile, messagesToMarkdown } from '@/lib/export-markdown';
 import { toast } from '@/lib/toast';
 
-import { ChatWelcomeScreen, PROMPT_SUGGESTIONS } from './chat-welcome-screen';
-import { SessionEmptyHero, HERO_SUGGESTIONS } from './session-empty-hero';
-export { PROMPT_SUGGESTIONS, HERO_SUGGESTIONS };
+import { SessionEmptyHero } from './session-empty-hero';
 
 
 
@@ -87,7 +85,7 @@ export {
 };
 
 export function ChatView() {
-  const { agents, currentUser, currentSessionId, setCurrentSessionId, sessions, createSession, updateLastMessage, setSessionActive, updateAgentMode, stopAllAgents, activeSessionIds, workingAgentNames, stoppingSessionIds, renameSession, addParticipant, removeParticipant, setSessionMaster, setSessionOrchestration, consumeSkipFocus, createRoutine, routines, routinesLoaded, knowledge, recordUserMessageSent, workspaceId, draftSession, materializeDraft, todos } = useWorkspace();
+  const { agents, currentUser, currentSessionId, setCurrentSessionId, sessions, createSession, updateLastMessage, setSessionActive, updateAgentMode, stopAllAgents, activeSessionIds, workingAgentNames, stoppingSessionIds, renameSession, addParticipant, removeParticipant, setSessionMaster, consumeSkipFocus, recordUserMessageSent, workspaceId, draftSession, materializeDraft } = useWorkspace();
   
   useEffect(() => {
     console.log('[52hzAgents Monitor] [ChatView] Active session:', currentSessionId, 'at', new Date().toISOString());
@@ -97,13 +95,13 @@ export function ChatView() {
   const {
     isMobile,
     openMobileList,
-    viewMode,
     setViewMode,
     activeRightTab,
     setActiveRightTab,
     isSidebarOpen,
     sidebarToggle,
     openNewThread,
+    openAgentConnect,
     selectedAgentName,
     setSelectedAgentName,
     openSettings,
@@ -959,7 +957,7 @@ export function ChatView() {
           <Button
             variant="outline"
             className="mt-5 gap-1.5"
-            onClick={agents.length > 0 ? openNewThread : () => setViewMode('home')}
+            onClick={agents.length > 0 ? openNewThread : openAgentConnect}
           >
             <Plus className="size-4" />
             {agents.length > 0 ? 'New session' : 'Connect an agent'}
@@ -1107,7 +1105,7 @@ export function ChatView() {
             <SessionEmptyHero
               hasOnlineAgents={hasOnlineAgents}
               onlineAgentCount={onlineAgents.length}
-              onConnectAgent={() => setViewMode('home')}
+              onAgentAction={hasOnlineAgents ? () => setViewMode('home') : openAgentConnect}
               onSelectPrompt={(prompt) => {
                 setInjectedDraft(prompt);
                 handleDraftChange(prompt);
@@ -1319,7 +1317,7 @@ export function ChatView() {
                     ))}
                     <button
                       type="button"
-                      onClick={() => setViewMode('home')}
+                      onClick={openAgentConnect}
                       className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-surface2 hover:bg-surface3 border border-border/60 text-foreground text-2xs font-medium transition-colors"
                     >
                       <span>Connect</span>

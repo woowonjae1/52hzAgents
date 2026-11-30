@@ -112,7 +112,7 @@ test.describe('Composer & Channel Header Regression Tests', () => {
     expect(errors, `Uncaught errors in ChannelHeader: ${errors.join('\n')}`).toEqual([]);
   });
 
-  test('PromptComposer renders 1-click attachment, model switcher, and interactive RFC toggle', async ({ page }) => {
+  test('PromptComposer keeps attachment and agent mentions with the simplified toolbar', async ({ page }) => {
     const errors = attachErrorGuards(page);
 
     await page.goto('/default/', { waitUntil: 'domcontentloaded' });
@@ -125,25 +125,11 @@ test.describe('Composer & Channel Header Regression Tests', () => {
     const attachBtn = page.locator('button[aria-label="Attach file or image"]');
     await expect(attachBtn).toBeVisible();
 
-    // Verify RFC deliberation toggle button is present
-    const rfcBtn = page.locator('button[aria-label="Toggle RFC deliberation"]');
-    await expect(rfcBtn).toBeVisible();
-
-    // With 2 online agents mocked, RFC button should be enabled
-    await expect(rfcBtn).toBeEnabled();
-
-    // Click RFC button to activate deliberation mode
-    await rfcBtn.click();
-    await page.waitForTimeout(200);
-
-    let val = await textarea.inputValue();
-    expect(val.startsWith('/rfc')).toBe(true);
-
-    // Click again to toggle off
-    await rfcBtn.click();
-    await page.waitForTimeout(200);
-    val = await textarea.inputValue();
-    expect(val.startsWith('/rfc')).toBe(false);
+    await expect(page.getByRole('button', { name: 'Toggle RFC deliberation' })).toHaveCount(0);
+    await textarea.fill('@claude');
+    await expect(page.getByRole('button', { name: /@claude-architect.*Online/ })).toBeVisible();
+    await textarea.press('Enter');
+    await expect(textarea).toHaveValue('@claude-architect ');
 
     expect(errors, `Uncaught errors in PromptComposer: ${errors.join('\n')}`).toEqual([]);
   });

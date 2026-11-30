@@ -109,7 +109,10 @@ func routeMessage(tx *gorm.DB, workspaceID string, channel *models.Channel, req 
 	}
 
 	var wsMembers []models.WorkspaceMember
-	database.Where("workspace_id = ?", workspaceID).Find(&wsMembers)
+	if err := database.Select("agent_name", "agent_type", "status", "last_heartbeat").
+		Where("workspace_id = ?", workspaceID).Find(&wsMembers).Error; err != nil {
+		return nil, false, err
+	}
 	allWorkspaceAgents := make([]string, 0, len(wsMembers))
 	for _, m := range wsMembers {
 		if m.AgentName != "" && m.AgentName != noResponseAgent {
@@ -139,7 +142,6 @@ func routeMessage(tx *gorm.DB, workspaceID string, channel *models.Channel, req 
 
 	content, _ := req.Payload["content"].(string)
 	mentions := mentionedAgents(content, req.Payload, availableCandidates)
-	online := onlineParticipants(database, workspaceID, availableCandidates)
 
 	// Direct Decision Response routing back to the asking agent.
 	if isHumanSource(req.Source) && req.Metadata != nil {
@@ -149,13 +151,6 @@ func routeMessage(tx *gorm.DB, workspaceID string, channel *models.Channel, req 
 				if err := database.Where("network_id = ? AND id = ?", workspaceID, sourceMsgID).First(&sourceEvent).Error; err == nil {
 					targetAgent := agentNameFromSource(sourceEvent.Source)
 					if targetAgent != "" && targetAgent != noResponseAgent {
-						var cm models.ChannelMember
-						if err := database.Where("channel_id = ? AND agent_name = ?", channel.ID, targetAgent).First(&cm).Error; err != nil {
-							_ = database.Create(&models.ChannelMember{
-								ChannelID: channel.ID,
-								AgentName: targetAgent,
-							}).Error
-						}
 						req.Metadata["is_decision_response"] = true
 						return []string{targetAgent}, true, nil
 					}
@@ -177,15 +172,6 @@ func routeMessage(tx *gorm.DB, workspaceID string, channel *models.Channel, req 
 				}
 			}
 			if len(nextTargets) > 0 {
-				for _, target := range nextTargets {
-					var cm models.ChannelMember
-					if err := database.Where("channel_id = ? AND agent_name = ?", channel.ID, target).First(&cm).Error; err != nil {
-						_ = database.Create(&models.ChannelMember{
-							ChannelID: channel.ID,
-							AgentName: target,
-						}).Error
-					}
-				}
 				return nextTargets, true, nil
 			}
 		}
@@ -198,19 +184,10 @@ func routeMessage(tx *gorm.DB, workspaceID string, channel *models.Channel, req 
 
 	if len(mentions) > 0 && isHumanSource(req.Source) {
 		targets = mentions[:1]
-		for _, target := range targets {
-			var cm models.ChannelMember
-			if err := database.Where("channel_id = ? AND agent_name = ?", channel.ID, target).First(&cm).Error; err != nil {
-				_ = database.Create(&models.ChannelMember{
-					ChannelID: channel.ID,
-					AgentName: target,
-				}).Error
-			}
-		}
 	} else if isMasterMode {
 		targets = masterTargets(req.Source, *channel.MasterAgent, participants, mentions)
 	} else {
-		targets = fallbackTargets(channel.ID, req.Source, channel.MasterAgent, participants, online, mentions)
+		targets = fallbackTargets(channel.ID, req.Source, channel.MasterAgent, participants, onlineParticipants(wsMembers), mentions)
 	}
 
 	if len(targets) == 0 {
@@ -296,15 +273,7 @@ func agentHeartbeatTimeout() time.Duration {
 	return 60 * time.Second
 }
 
-func onlineParticipants(database *gorm.DB, workspaceID string, participants []string) map[string]bool {
-	if len(participants) == 0 {
-		return nil
-	}
-	if database == nil {
-		database = db.DB
-	}
-	var members []models.WorkspaceMember
-	database.Where("workspace_id = ? AND agent_name IN ?", workspaceID, participants).Find(&members)
+func onlineParticipants(members []models.WorkspaceMember) map[string]bool {
 	now := time.Now().UTC()
 	timeout := agentHeartbeatTimeout()
 	online := map[string]bool{}

@@ -107,18 +107,6 @@ function toolCallDetail(args) {
   return '';
 }
 
-/**
- * A message the workspace itself posted (a timer firing, a parallel-batch
- * summary or retry) rather than a person or another agent. Implicit
- * knowledge-base retrieval is skipped for these: their text is machine-written,
- * and matching it against the knowledge base only drags in whatever shares a
- * word with it -- "Check the tsc task status and view the log output" pulled
- * in two unrelated MQTT API sections about `status` and `systemLogs`.
- */
-function isSystemMessage(msg) {
-  return String((msg && msg.senderName) || '').startsWith('system:');
-}
-
 /** Lines kept in a channel recap (see _buildChannelContext). */
 const RECAP_TAIL_LINES = 20;
 
@@ -204,7 +192,6 @@ class BaseAdapter {
     // don't pay an HTTP roundtrip per message — adapters that toggle the
     // workspace flag must reconnect/restart to pick up the change (matches
     // the Python adapter behavior in workspace_prompt.py).
-    this._browserEnabledCache = null;
     // Wall-clock timestamp of adapter init, used by the `status` control
     // action to report uptime back to the channel. Reset on reinstantiation
     // (e.g. after a `restart` IPC bounce) so uptime tracks "time since last
@@ -449,22 +436,6 @@ class BaseAdapter {
 
     // Announce agent to workspace
     await this._joinWorkspace();
-
-    // Sync workspace-managed skills into disabledModules
-    try {
-      const agents = await Promise.race([
-        this.client.getAgents(this.workspaceId, this.token),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('skill sync timed out (10s)')), 10000)),
-      ]);
-      const self = agents.find((a) => a.agentName === this.agentName);
-      if (self && self.enabledSkills) {
-        const { skillsToDisabledModules } = require('../skill-catalog');
-        this.disabledModules = skillsToDisabledModules(self.enabledSkills);
-        this._log(`Synced skills from workspace: disabled=[${[...this.disabledModules].join(',')}]`);
-      }
-    } catch (e) {
-      this._log(`Warning: skill sync failed (non-fatal): ${e.message}`);
-    }
 
     // Fast-path operations (control-event cursor + heartbeat + control poll)
     // run BEFORE the message-cursor advance. Even though _skipExistingEvents
@@ -907,110 +878,8 @@ class BaseAdapter {
       return;
     } else if (action === 'status') {
       await this._postStatusReport(payload);
-    } else if (action === 'routines') {
-      await this._postRoutinesReport(payload);
-    } else if (action === 'skill.install') {
-      await this._handleSkillInstall(payload);
-    } else if (action === 'skill.uninstall') {
-      await this._handleSkillUninstall(payload);
     }
   }
-
-  /**
-   * Install a Skill Hub catalog skill into this agent's local skills
-   * directory, then report the result back to the workspace so the UI can
-   * show installing → installed / failed. Errors are logged loudly and
-   * surfaced as a `failed` status — never swallowed.
-   *
-   * payload: { action: "skill.install", skill: { id, name, source_repo, source_path } }
-   */
-  async _handleSkillInstall(payload) {
-    const installer = require('../skill-installer');
-    const skill = (payload && payload.skill) || null;
-    const skillId = skill && (skill.id || skill.skill_id);
-    if (!skillId) {
-      this._log('skill.install: missing skill metadata in payload — ignoring');
-      return;
-    }
-    this._log(`skill.install: starting install of "${skillId}" (type=${this.agentType}, dir=${this.workingDir || defaultAgentWorkdir(this.agentName)})`);
-
-    // Best-effort "installing" ping so the UI flips immediately even if the
-    // initial DB write from the request hasn't propagated to this client.
-    try {
-      await this.client.reportSkillStatus(this.workspaceId, this.agentName, this.token, {
-        skillId, state: 'installing',
-      });
-    } catch (e) {
-      this._log(`skill.install: could not report 'installing' (non-fatal): ${e && e.message ? e.message : e}`);
-    }
-
-    try {
-      const result = installer.installSkill({
-        skill,
-        agentType: this.agentType,
-        workingDir: this.workingDir,
-        log: (m) => this._log(`skill.install: ${m}`),
-      });
-      try {
-        await this.client.reportSkillStatus(this.workspaceId, this.agentName, this.token, {
-          skillId, state: 'installed', path: result.path, partial: result.partial === true,
-        });
-      } catch (e) {
-        this._log(`skill.install: installed on disk but failed to report 'installed': ${e && e.message ? e.message : e}`);
-      }
-      this._log(`skill.install: SUCCESS "${skillId}" → ${result.path}${result.partial ? ' (partial)' : ''}`);
-      await this._onSkillsChanged();
-    } catch (e) {
-      const msg = e && e.message ? e.message : String(e);
-      this._log(`skill.install: FAILED "${skillId}": ${msg}`);
-      try {
-        await this.client.reportSkillStatus(this.workspaceId, this.agentName, this.token, {
-          skillId, state: 'failed', error: msg,
-        });
-      } catch (e2) {
-        this._log(`skill.install: also failed to report 'failed': ${e2 && e2.message ? e2.message : e2}`);
-      }
-    }
-  }
-
-  /**
-   * Remove a previously-installed skill from disk and report `uninstalled`.
-   */
-  async _handleSkillUninstall(payload) {
-    const installer = require('../skill-installer');
-    const skill = (payload && payload.skill) || null;
-    const skillId = skill && (skill.id || skill.skill_id);
-    if (!skillId) {
-      this._log('skill.uninstall: missing skill metadata in payload — ignoring');
-      return;
-    }
-    try {
-      const result = installer.uninstallSkill({
-        skill,
-        agentType: this.agentType,
-        workingDir: this.workingDir,
-        log: (m) => this._log(`skill.uninstall: ${m}`),
-      });
-      this._log(`skill.uninstall: "${skillId}" removed=${result.removed}`);
-      try {
-        await this.client.reportSkillStatus(this.workspaceId, this.agentName, this.token, {
-          skillId, state: 'uninstalled',
-        });
-      } catch (e) {
-        this._log(`skill.uninstall: failed to report status: ${e && e.message ? e.message : e}`);
-      }
-      await this._onSkillsChanged();
-    } catch (e) {
-      const msg = e && e.message ? e.message : String(e);
-      this._log(`skill.uninstall: FAILED "${skillId}": ${msg}`);
-    }
-  }
-
-  /**
-   * Hook for subclasses to react to a change in the installed-skills set
-   * (e.g. rebuild prompt context). Default: no-op.
-   */
-  async _onSkillsChanged() {}
 
   /**
    * Post a chat message back to the requesting channel summarizing agent
@@ -1061,73 +930,6 @@ class BaseAdapter {
     }
   }
 
-  /**
-   * Post a markdown table of the agent's active routines back to the
-   * requesting channel. Used by the `/routines` slash command. Each agent
-   * reports only routines it owns (created_by === 52hz:<agentName>)
-   * so the user sees a clear "my routines" view per agent, mirroring how
-   * /status reports per-agent uptime.
-   */
-  async _postRoutinesReport(payload) {
-    const channel = (payload && typeof payload === 'object') ? payload.channel : null;
-    if (!channel) return;
-
-    let routines = [];
-    try {
-      const data = await this.client.listRoutines(this.workspaceId, channel, this.token);
-      // Accept both the canonical `52hz:<name>` source and the bare
-      // `<name>` form. Agents that follow the workspace prompt verbatim
-      // produce the prefixed form, but some agents send the bare name when
-      // they construct the POST body themselves.
-      const prefixed = `52hz:${this.agentName}`;
-      routines = ((data && data.routines) || []).filter(
-        (r) => r.created_by === prefixed || r.created_by === this.agentName,
-      );
-    } catch (e) {
-      this._log(`Routines: failed to list: ${e && e.message ? e.message : e}`);
-      try {
-        await this.client.sendMessage(
-          this.workspaceId, channel, this.token,
-          `**Routines for \`${this.agentName}\`**\n\n_Failed to fetch routines._`,
-          { senderType: 'agent', senderName: this.agentName, messageType: 'chat', sessionId: this._sessionId },
-        );
-      } catch {}
-      return;
-    }
-
-    let content;
-    if (!routines.length) {
-      content = `**Routines for \`${this.agentName}\`**\n\n_No active routines._`;
-    } else {
-      const rows = routines.map((r) => {
-        const schedule = (r.schedule_interval_minutes != null)
-          ? `every ${r.schedule_interval_minutes} min`
-          : `${String(r.schedule_hour ?? 0).padStart(2, '0')}:${String(r.schedule_minute ?? 0).padStart(2, '0')} UTC` +
-            (r.schedule_days ? ` (days [${r.schedule_days.join(',')}])` : ' daily');
-        const next = r.next_fires_at || '...';
-        const name = String(r.name || '').replace(/\|/g, '\\|');
-        const id = String(r.id || '').slice(0, 8);
-        return `| \`${id}\` | ${name} | ${schedule} | ${next} |`;
-      });
-      content =
-        `**Routines for \`${this.agentName}\`** (${routines.length})\n\n` +
-        '| ID | Name | Schedule | Next fires |\n' +
-        '|---|---|---|---|\n' +
-        rows.join('\n');
-    }
-
-    try {
-      await this.client.sendMessage(this.workspaceId, channel, this.token, content, {
-        senderType: 'agent',
-        senderName: this.agentName,
-        messageType: 'chat',
-        metadata: { agent_mode: this._mode },
-        sessionId: this._sessionId,
-      });
-    } catch (e) {
-      this._log(`Routines: failed to post: ${e && e.message ? e.message : e}`);
-    }
-  }
 
   _hasActiveWork() {
     return this._channelBusy.size > 0;
@@ -1479,83 +1281,10 @@ class BaseAdapter {
     return true;
   }
 
-  /**
-   * Auto-resolves knowledge references in message content:
-   * 1. Explicit `@knowledge:slug` mentions: inlines full markdown document.
-   * 2. Implicit / Auto RAG: if no explicit @knowledge mention exists and message has substantive
-   *    inquiry content, queries the workspace semantic search API and injects top matching snippets.
-   */
-  async _resolveKnowledgeMentions(content, { autoRag = true } = {}) {
-    if (!content || typeof content !== 'string') return content;
-    const matches = content.match(/@knowledge:([a-zA-Z0-9_-]+)/g);
-
-    // 1. Explicit @knowledge:slug mentions
-    if (matches && matches.length > 0) {
-      const slugs = Array.from(new Set(matches.map((m) => m.replace(/^@knowledge:/, ''))));
-      const attachedKnowledge = [];
-
-      for (const slug of slugs) {
-        try {
-          let entry = null;
-          if (this.client && this.workspaceId && this.token) {
-            try {
-              entry = await this.client.getKnowledgeBySlug(this.workspaceId, this.token, slug);
-            } catch (e) {}
-            if (!entry || !entry.content) {
-              try {
-                entry = await this.client.getKnowledge(this.workspaceId, this.token, slug);
-              } catch (e) {}
-            }
-          }
-          if (entry && (entry.content || entry.title)) {
-            this._log(`Auto-injected knowledge base entry: ${entry.title || slug} (@knowledge:${slug})`);
-            attachedKnowledge.push(
-              `\n---\n📁 [系统附带知识库文档: ${entry.title || slug} (@knowledge:${slug})]\n${entry.content || ''}\n---`
-            );
-          }
-        } catch (err) {
-          this._log(`Failed to resolve knowledge mention @knowledge:${slug}: ${err.message}`);
-        }
-      }
-
-      if (attachedKnowledge.length > 0) {
-        return `${attachedKnowledge.join('\n\n')}\n\n${content}`;
-      }
-      return content;
-    }
-
-    // 2. Implicit Auto-RAG for substantive questions (length >= 6 and not pure command/code)
-    if (autoRag && this.client && this.workspaceId && this.token && typeof this.client.searchKnowledge === 'function') {
-      const cleanText = content.replace(/@[a-zA-Z0-9_-]+/g, '').trim();
-      // Only search if user prompt is between 6 and 300 chars, not starting with markdown code fences or commands
-      if (cleanText.length >= 6 && cleanText.length <= 300 && !cleanText.startsWith('```') && !cleanText.startsWith('/')) {
-        try {
-          const searchRes = await this.client.searchKnowledge(this.workspaceId, this.token, {
-            query: cleanText,
-            limit: 2,
-            threshold: 0.35,
-          });
-          const results = (searchRes && searchRes.results) || [];
-          if (results.length > 0) {
-            const snippets = results.map((r) =>
-              `\n---\n📁 [相关知识库参考: ${r.title} > ${r.section} (@knowledge:${r.slug})]\n${r.snippet}\n---`
-            );
-            this._log(`Auto-RAG retrieved ${results.length} knowledge chunk(s) for prompt: "${cleanText.slice(0, 40)}"`);
-            return `${snippets.join('\n\n')}\n\n${content}`;
-          }
-        } catch (e) {
-          // Non-fatal, continue with original content
-        }
-      }
-    }
-
-    return content;
-  }
-
   /*
     Whether the turn in progress on a channel ended in an error.
 
-    _releaseStaleTodos needs it to close a stranded row HONESTLY: a turn that
+    The turn state report uses it to distinguish a turn that
     failed did not do the work, and a turn that succeeded almost certainly did.
     Set from two places because failures arrive two ways — thrown out of
     _handleMessage (caught below), or caught inside an adapter and reported via
@@ -1645,9 +1374,6 @@ class BaseAdapter {
     const lane = this._enterParallelLane(channel, msg);
     const review = this._enterParallelReview(channel, msg);
     try {
-      if (msg && typeof msg.content === 'string') {
-        msg.content = await this._resolveKnowledgeMentions(msg.content, { autoRag: !isSystemMessage(msg) });
-      }
       await this._runInTurnScope(channel, () => this._handleMessage(msg));
     } catch (e) {
       this._log(`Error in channel worker for ${channel}: ${e.message}`);
@@ -1656,7 +1382,6 @@ class BaseAdapter {
       try { await this.sendError(channel, `Agent error: ${e.message}`); } catch {}
     } finally {
       this._turnEnded(channel);
-      await this._releaseStaleTodos(channel, 'turn ended');
       this._registerFilesTouchedSince(channel, turnStartedAt).catch(() => {});
       if (lane) await this._exitParallelLane(channel, lane);
       if (review) await this._exitParallelReview(channel, review);
@@ -1678,9 +1403,6 @@ class BaseAdapter {
       const queuedLane = this._enterParallelLane(channel, nextMsg);
       const queuedReview = this._enterParallelReview(channel, nextMsg);
       try {
-        if (nextMsg && typeof nextMsg.content === 'string') {
-          nextMsg.content = await this._resolveKnowledgeMentions(nextMsg.content, { autoRag: !isSystemMessage(nextMsg) });
-        }
         await this._runInTurnScope(channel, () => this._handleMessage(nextMsg));
       } catch (e) {
         this._log(`Error processing queued message in ${channel}: ${e.message}`);
@@ -1689,7 +1411,6 @@ class BaseAdapter {
         try { await this.sendError(channel, `Agent error: ${e.message}`); } catch {}
       } finally {
         this._turnEnded(channel);
-        await this._releaseStaleTodos(channel, 'queued turn ended');
         this._registerFilesTouchedSince(channel, queuedStartedAt).catch(() => {});
         if (queuedLane) await this._exitParallelLane(channel, queuedLane);
         if (queuedReview) await this._exitParallelReview(channel, queuedReview);
@@ -2389,159 +2110,21 @@ class BaseAdapter {
     }
   }
 
-  async cleanupTodos(channel) {
-    try {
-      const result = await this.client.getTodos(this.workspaceId, channel, this.token, {
-        all: false,
-      });
-      const todos = (result && result.todos) || [];
-      const hasActive = todos.some((t) => t.status === 'pending' || t.status === 'in_progress');
-      if (!hasActive) return;
-      const updated = todos.map((t) => ({
-        content: t.content,
-        status: (t.status === 'pending' || t.status === 'in_progress') ? 'cancelled' : t.status,
-        assignee: t.assignee,
-      }));
-      await this.client.putTodos(this.workspaceId, channel, this.token, updated, {
-        source: `52hz:${this.agentName}`,
-      });
-    } catch {
-      // Best-effort cleanup
-    }
-  }
-
-  /*
-    A turn that ends leaves its to-do list behind.
-
-    The workspace prompt has agents write the list BEFORE doing the work, so a
-    turn that dies strands an `in_progress` row with no process behind it —
-    observed on the board as a task sitting "In Progress" for 19 hours after a
-    pi turn failed on an upstream 422. Nothing is running, so nothing may
-    claim to be.
-
-    Runs after EVERY turn, not only failed ones: `_channelWorker` serialises
-    turns per channel, so by the time this fires the turn is over either way.
-    An agent that finished properly has already closed its rows and this is a
-    no-op; one that crashed, was stopped, or simply forgot gets corrected.
-
-    Demote, don't annotate or cancel: the server's status vocabulary is only
-    pending|in_progress|completed|cancelled (no `blocked`), the task itself is
-    usually still real and worth keeping — so cancelling it would throw away
-    work the user may want — and the only actual lie is "this is running".
-    Contrast `cleanupTodos`, which DOES cancel everything and is for teardown.
-  */
-  async _releaseStaleTodos(channelName, reason) {
-    try {
-      if (!this.client || !this.workspaceId) return;
-      const source = `52hz:${this.agentName}`;
-      const data = await this.client.getTodos(this.workspaceId, channelName, this.token, {
-        agent: this.agentName,
-      });
-      const todos = (data && data.todos) || [];
-      const mine = todos.filter((t) => !t.source || t.source === source || t.createdBy === source);
-      if (!mine.some((t) => t.status === 'in_progress')) return;
-
-      /*
-        A SCOPED TASK BELONGS TO A PARALLEL BATCH, AND A BATCH OUTLIVES A TURN.
-
-        This demotion exists because agents write a board and then leave rows
-        stranded at in_progress. That is right for every mode where one agent
-        speaks per turn — but a parallel batch is precisely work that stays
-        in_progress across several turns while other agents run beside it, and
-        demoting it every turn would make the board lie in the other direction.
-
-        The scope is the signal, rather than asking the server for the channel's
-        orchestration mode: a scope only exists because somebody declared this
-        task part of a split, it needs no extra request per turn, and a channel
-        that leaves parallel mode simply stops creating them.
-      */
-      /*
-        CLOSE THE ROW, DON'T PARK IT.
-
-        This used to demote a stranded in_progress row to `pending`. That fixed
-        the lie ("something is running") by telling a different one: the task
-        now sat on the board as "waiting", forever, reminding the user about work
-        that had either been done or had failed. Nothing ever moved it on again.
-
-        The turn's outcome says which:
-        - it ended in an error → the work was not done. `cancelled`, with the
-          reason in `error` — the server has no `failed` status, and `error` is
-          the field it keeps for exactly this.
-        - it ended cleanly → the commoner case, and the one this function was
-          first written for, is an agent that finished and forgot to close its
-          own row. `completed`, which the board lets the user clear.
-        A wrong `completed` costs one click to reopen; a wrong `pending` cost
-        a permanent reminder nobody could explain.
-      */
-      const failed = Boolean(this._turnFailed && this._turnFailed.has(channelName));
-      const closedStatus = failed ? 'cancelled' : 'completed';
-      const pendingMine = mine.filter((t) => t.status === 'pending');
-      const next = mine.map((t) => ({
-        content: t.content,
-        status: t.status === 'in_progress' && !t.scope ? closedStatus : t.status,
-        ...(t.status === 'in_progress' && !t.scope && failed
-          ? { error: 'The turn ended with an error before this was finished.' }
-          : (t.error ? { error: t.error } : {})),
-        assignee: t.assignee,
-        priority: t.priority,
-        // Carried through because PutTodos is delete-and-reinsert: a field that
-        // is not sent back is erased. Priority was lost exactly this way once,
-        // and losing a scope would leave every batch permanently blocked as
-        // "unscoped", which reads as a conflict that cannot be resolved.
-        scope: t.scope,
-        due_date: t.dueDate || t.due_date,
-      }));
-      if (next.some((t, i) => t.status !== mine[i].status)) {
-        await this.client.putTodos(this.workspaceId, channelName, this.token, next, { source });
-        this._log(`Released stale in_progress to-dos after turn ended: ${reason}`);
-      }
-      if (failed && pendingMine.length > 0) {
-        try {
-          await this.sendStatus(channelName,
-            `@${this.agentName}'s turn ended with an error; ${pendingMine.length} pending task(s) remain unstarted. You can re-prompt an agent to resume or archive them from Tasks.`
-          );
-        } catch {}
-      }
-    } catch (e) {
-      this._log(`Could not release stale to-dos: ${e.message}`);
-    }
-  }
-
-  async getRemainingTodos(channel) {
-    try {
-      const result = await this.client.getTodos(this.workspaceId, channel, this.token, {
-        all: false,
-      });
-      const todos = (result && result.todos) || [];
-      return todos.filter((t) => t.status === 'pending' || t.status === 'in_progress');
-    } catch {
-      return [];
-    }
-  }
-
   async sendTodos(channel, todos) {
+    const lines = todos.map((todo) => {
+      const icon = todo.status === 'completed' ? '[x]' : todo.status === 'in_progress' ? '[~]' : '[ ]';
+      return `${icon} ${todo.content}`;
+    });
     try {
-      await this.client.putTodos(this.workspaceId, channel, this.token, todos, {
-        source: `52hz:${this.agentName}`,
+      await this.client.sendMessage(this.workspaceId, channel, this.token, lines.join('\n'), {
+        senderType: 'agent',
+        senderName: this.agentName,
+        messageType: 'todos',
+        metadata: { agent_mode: this._mode, todos },
+        sessionId: this._sessionId,
       });
     } catch (e) {
-      if (e instanceof SessionRevokedError) { this._onSessionRevoked(); return; }
-      // Fallback to event-based approach for older backends
-      const lines = todos.map((t) => {
-                const icon = t.status === 'completed' ? '[x]' : t.status === 'in_progress' ? '[~]' : '[ ]';
-        return `${icon} ${t.content}`;
-      });
-      try {
-        await this.client.sendMessage(this.workspaceId, channel, this.token, lines.join('\n'), {
-          senderType: 'agent',
-          senderName: this.agentName,
-          messageType: 'todos',
-          metadata: { agent_mode: this._mode, todos },
-          sessionId: this._sessionId,
-        });
-      } catch (e2) {
-        if (e2 instanceof SessionRevokedError) this._onSessionRevoked();
-      }
+      if (e instanceof SessionRevokedError) this._onSessionRevoked();
     }
   }
 
@@ -2585,24 +2168,6 @@ class BaseAdapter {
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
-  /**
-   * Return whether the workspace has the Browser Fabric viewer toggle on.
-   * Cached for the lifetime of the adapter — restart to pick up a flip.
-   * Falls back to false on error so the prompt builders don't accidentally
-   * inject the strong directive against an older backend that can't route
-   * to Browser Fabric.
-   */
-  async getBrowserEnabled() {
-    if (this._browserEnabledCache === null) {
-      try {
-        const meta = await this.client.getWorkspaceMetadata(this.workspaceId, this.token);
-        this._browserEnabledCache = !!(meta && meta.browserEnabled);
-      } catch (e) {
-        this._browserEnabledCache = false;
-      }
-    }
-    return this._browserEnabledCache;
-  }
 }
 
 module.exports = BaseAdapter;

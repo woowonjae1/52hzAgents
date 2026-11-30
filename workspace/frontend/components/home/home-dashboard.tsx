@@ -51,8 +51,7 @@ import { useAgentTurns, summarizeAgentTurns } from '@/lib/use-agent-turns';
 import { sendFirstMessage } from '@/lib/first-message';
 import { isComposing } from '@/lib/ime';
 import type { GitStatus } from '@/lib/use-git-status';
-import type { AgentCatalogEntry, WorkspaceAgent, WorkspaceSession } from '@/lib/types';
-import { useAgentCatalog, catalogAsOfflineAgents } from '@/lib/agent-catalog';
+import type { WorkspaceAgent, WorkspaceSession } from '@/lib/types';
 import { composerPillClass } from '@/components/ai-elements/composer-pill';
 import {
   DropdownMenu,
@@ -72,7 +71,6 @@ import { FieldLabel, FieldValue, HomePanel } from './home-panel';
 import { NeedsAttentionPanel, RecentSessionsPanel } from './home-sections';
 import { AgentGrid } from './agent-grid';
 import { AgentDetailPanel, type AgentState } from './agent-detail-panel';
-import { ConnectAgentModal } from '@/components/mission/connect-agent-modal';
 
 /*
   HOME: CONFIGURE, THEN ENTER THE CHAT.
@@ -131,42 +129,9 @@ function sessionTime(s: WorkspaceSession): number {
 
 export function HomeDashboard() {
   const { agents, sessions, workingAgentNames, createSession, setCurrentSessionId } = useWorkspace();
-  const { setViewMode, isSidebarOpen, isMobile, openMobileDetail } = useLayout();
+  const { setViewMode, isSidebarOpen, isMobile, openMobileDetail, openAgentConnect } = useLayout();
   const { rows: turnRows } = useAgentTurns();
   const feed = useActivityFeed(sessions, 10_000);
-
-  // ── Dynamic catalog from backend / fallback ──
-  const { catalog } = useAgentCatalog();
-  const allCatalogAgents = React.useMemo(() => catalogAsOfflineAgents(catalog), [catalog]);
-
-  const configuredMap = React.useMemo(() => {
-    const map = new Map<string, WorkspaceAgent>();
-    for (const a of agents) {
-      map.set(a.agentName.toLowerCase(), a);
-    }
-    return map;
-  }, [agents]);
-
-  const unconfiguredCatalogAgents = React.useMemo(() => {
-    return allCatalogAgents.filter((c) => !configuredMap.has(c.agentName.toLowerCase()));
-  }, [allCatalogAgents, configuredMap]);
-
-  const allAvailableAgents = React.useMemo(() => {
-    return [...agents, ...unconfiguredCatalogAgents];
-  }, [agents, unconfiguredCatalogAgents]);
-
-  const catalogEntryMap = React.useMemo(() => {
-    const map = new Map<string, AgentCatalogEntry>();
-    for (const entry of catalog) {
-      map.set(entry.name.toLowerCase(), entry);
-    }
-    return map;
-  }, [catalog]);
-
-  const isCatalogPreset = React.useCallback(
-    (a: WorkspaceAgent) => !configuredMap.has(a.agentName.toLowerCase()),
-    [configuredMap],
-  );
 
   // ── Roster, with the status the rest of the app already agrees on ──
   const stateOf = React.useCallback(
@@ -184,16 +149,15 @@ export function HomeDashboard() {
     let working = 0;
     for (const a of onlineAgents) if (stateOf(a) === 'working') working++;
     return {
-      total: allAvailableAgents.length,
+      total: agents.length,
       online: onlineAgents.length,
       working,
-      offline: allAvailableAgents.length - onlineAgents.length,
-      workspace: agents.length,
+      offline: agents.length - onlineAgents.length,
     };
-  }, [allAvailableAgents.length, onlineAgents, stateOf, agents.length]);
+  }, [agents.length, onlineAgents, stateOf]);
 
   // ── Setup state ──
-  const [tab, setTab] = React.useState<'all' | 'online' | 'workspace'>('all');
+  const [tab, setTab] = React.useState<'all' | 'online'>('all');
   const [selected, setSelected] = React.useState<string[]>([]);
   const [openName, setOpenName] = React.useState<string | null>(null);
   const [workingDir, setWorkingDir] = React.useState('');
@@ -204,7 +168,6 @@ export function HomeDashboard() {
   const [effortPicks, setEffortPicks] = React.useState<Record<string, string>>({});
   const [task, setTask] = React.useState('');
   const [starting, setStarting] = React.useState(false);
-  const [connectOpen, setConnectOpen] = React.useState(false);
   const taskRef = React.useRef<HTMLTextAreaElement>(null);
 
   // One agent online: it starts selected if none is selected yet.
@@ -271,27 +234,21 @@ export function HomeDashboard() {
   // ── Start ──
   const effectiveParticipants = React.useMemo(() => {
     if (activeOnlineSelected.length > 0) return activeOnlineSelected;
-    if (selected.length > 0) return selected;
     if (onlineAgents.length > 0) return [onlineAgents[0].agentName];
     if (agents.length > 0) return [agents[0].agentName];
-    if (allAvailableAgents.length > 0) return [allAvailableAgents[0].agentName];
     return [];
-  }, [activeOnlineSelected, selected, onlineAgents, agents, allAvailableAgents]);
+  }, [activeOnlineSelected, selected, onlineAgents, agents]);
 
-  const canStart = !starting;
+  const canStart = !starting && effectiveParticipants.length > 0;
   const blockedHint =
-    allAvailableAgents.length === 0
-      ? 'No agent available. Connect an agent below to start a session.'
+    agents.length === 0
+      ? 'No agent available. Connect an agent to start a session.'
       : counts.online === 0 && selected.length === 0
-        ? 'No agent is online. You can still start or connect an agent below.'
+        ? 'No agent is online. Reconnect an agent before sending a message.'
         : null;
 
   const handleStart = async () => {
-    if (starting) return;
-    if (effectiveParticipants.length === 0 && allAvailableAgents.length === 0) {
-      toast.error('No agents available. Please connect or configure an agent first.');
-      return;
-    }
+    if (!canStart) return;
     setStarting(true);
     const text = task.trim();
     // The view switches in the same flush that opens the draft, so the chat is
@@ -340,7 +297,7 @@ export function HomeDashboard() {
   };
 
   // ── Derived display ──
-  const shownAgents = tab === 'online' ? onlineAgents : tab === 'workspace' ? agents : allAvailableAgents;
+  const shownAgents = tab === 'online' ? onlineAgents : agents;
   const profileInfo = getProfile(profile);
   const isolation = null;
 
@@ -352,14 +309,10 @@ export function HomeDashboard() {
     .join(' · ');
 
   const renderPanel = (a: WorkspaceAgent) => {
-    const isPreset = isCatalogPreset(a);
-    const catEntry = catalogEntryMap.get(a.agentName.toLowerCase());
     return (
       <AgentDetailPanel
         agent={a}
         state={stateOf(a)}
-        isCatalogPreset={isPreset}
-        catalogEntry={catEntry}
         selected={selected.includes(a.agentName)}
         onToggleSelected={(on) => setAgentSelected(a.agentName, on)}
         mode={mode}
@@ -432,14 +385,14 @@ export function HomeDashboard() {
         <div className="flex min-w-0 flex-1 items-center gap-2.5">
           <SidebarExpandButton className="-ml-1" />
           <h1 className="shrink-0 text-sm font-semibold tracking-tight text-foreground">Agent Team</h1>
-          {allAvailableAgents.length > 0 && <p className="truncate text-xs tabular-nums text-muted-foreground">{headerCounts}</p>}
+          {agents.length > 0 && <p className="truncate text-xs tabular-nums text-muted-foreground">{headerCounts}</p>}
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
           <Button
             size="sm"
             variant="outline"
-            onClick={() => setConnectOpen(true)}
+            onClick={openAgentConnect}
             className="gap-1.5 h-7 px-2.5 text-xs font-medium cursor-pointer"
           >
             <Plus className="size-3.5 text-primary" />
@@ -539,7 +492,7 @@ export function HomeDashboard() {
                         <div className="px-2 py-1 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
                           Assign Lead Agent
                         </div>
-                        {allAvailableAgents.map((a) => {
+                        {agents.map((a) => {
                           const isSel = effectiveLead === a.agentName || (!effectiveLead && effectiveParticipants.includes(a.agentName));
                           return (
                             <button
@@ -702,12 +655,12 @@ export function HomeDashboard() {
               id="home-agents"
               title="Agents"
               subtitle={
-                allAvailableAgents.length === 0
+                agents.length === 0
                   ? 'No agents available.'
                   : `Open an agent to configure it; tick it to add it to the session. ${counts.online} online${counts.working ? `, ${counts.working} working` : ''}${counts.offline ? `, ${counts.offline} offline` : ''}.`
               }
               action={
-                allAvailableAgents.length > 0 ? (
+                agents.length > 0 ? (
                   <SegmentedControl
                     size="xs"
                     value={tab}
@@ -715,19 +668,17 @@ export function HomeDashboard() {
                     options={[
                       { value: 'all', label: `All ${counts.total}` },
                       { value: 'online', label: `Online ${counts.online}` },
-                      { value: 'workspace', label: `Configured ${counts.workspace}` },
                     ]}
                   />
                 ) : undefined
               }
             >
-              {tab === 'online' && shownAgents.length === 0 && allAvailableAgents.length > 0 && (
+              {tab === 'online' && shownAgents.length === 0 && agents.length > 0 && (
                 <p className="mb-3 text-xs text-muted-foreground">
                   No agent is online.{' '}
                   <button type="button" className="underline underline-offset-2 hover:text-foreground" onClick={() => setTab('all')}>
                     Show all agents
-                  </button>{' '}
-                  to connect one.
+                  </button>.
                 </p>
               )}
               <AgentGrid
@@ -736,11 +687,8 @@ export function HomeDashboard() {
                 selected={selected}
                 openName={openName}
                 leadName={effectiveLead}
-                isCatalogPreset={isCatalogPreset}
-                catalogEntryMap={catalogEntryMap}
                 onOpen={setOpenName}
                 onToggleSelected={(n) => setAgentSelected(n, !selected.includes(n))}
-                onAddAgent={() => setConnectOpen(true)}
                 renderPanel={renderPanel}
               />
             </HomePanel>
@@ -800,7 +748,7 @@ export function HomeDashboard() {
               <ActivityTimeline
                 hideHeader
                 events={feed.events}
-                agents={allAvailableAgents.map((a) => a.agentName)}
+                agents={agents.map((a) => a.agentName)}
                 onOpenThread={openThread}
                 loading={feed.loading}
                 className="min-h-0 flex-1 border-l-0 bg-transparent overflow-y-auto"
@@ -809,7 +757,6 @@ export function HomeDashboard() {
           </aside>
         </div>
       </div>
-      <ConnectAgentModal open={connectOpen} onOpenChange={setConnectOpen} />
     </div>
   );
 }

@@ -4,14 +4,12 @@ import * as React from 'react';
 import {
   Check,
   Copy,
-  ExternalLink,
   MessageSquare,
   Plug,
   RefreshCw,
   RotateCw,
   ShieldCheck,
   ShieldX,
-  Sparkles,
   Square,
   Terminal,
   Trash2,
@@ -40,7 +38,7 @@ import {
   useAgentModels,
 } from '@/lib/agent-model-store';
 import { useAgentTurns, summarizeAgentTurns } from '@/lib/use-agent-turns';
-import type { AgentApproval, AgentCatalogEntry, AgentLogEntry, AgentRuntime, AgentUsage, WorkspaceAgent } from '@/lib/types';
+import type { AgentApproval, AgentLogEntry, AgentRuntime, AgentUsage, WorkspaceAgent } from '@/lib/types';
 import { FieldLabel, FieldValue, StatusDot } from './home-panel';
 
 /*
@@ -68,8 +66,6 @@ export type AgentState = 'online' | 'working' | 'offline';
 interface Props {
   agent: WorkspaceAgent;
   state: AgentState;
-  isCatalogPreset?: boolean;
-  catalogEntry?: AgentCatalogEntry;
   selected: boolean;
   onToggleSelected: (on: boolean) => void;
   mode: OrchestrationMode;
@@ -118,8 +114,6 @@ function Help({ children }: { children: React.ReactNode }) {
 export function AgentDetailPanel({
   agent,
   state,
-  isCatalogPreset = false,
-  catalogEntry,
   selected,
   onToggleSelected,
   mode,
@@ -134,7 +128,7 @@ export function AgentDetailPanel({
   onClose,
 }: Props) {
   const name = agent.agentName;
-  const displayName = catalogEntry?.label ? `${catalogEntry.label} (${name})` : name;
+  const displayName = name;
   const online = state !== 'offline';
   const isCloud = agent.agentType?.startsWith('cloud:') ?? false;
   const { sessions, agents, lastMessageBySession, createSession, refreshAgents, token } = useWorkspace();
@@ -151,7 +145,6 @@ export function AgentDetailPanel({
   const [loading, setLoading] = React.useState(false);
 
   const refresh = React.useCallback(async () => {
-    if (isCatalogPreset) return;
     setLoading(true);
     const [u, r, l, a] = await Promise.all([
       workspaceApi.getAgentUsage(name).catch(() => null),
@@ -165,17 +158,15 @@ export function AgentDetailPanel({
     setApprovals(a.filter((x) => x.agentName === name));
     if (u) hydrateAgentModels(name, { options: parseReportedModels(u.available_models), current: u.current_model });
     setLoading(false);
-  }, [name, isCatalogPreset]);
+  }, [name]);
 
   React.useEffect(() => {
     setUsage(null);
     setRuntime(null);
     setLogs([]);
     setApprovals([]);
-    if (!isCatalogPreset) {
-      void refresh();
-    }
-  }, [refresh, isCatalogPreset]);
+    void refresh();
+  }, [refresh]);
 
   const models = modelsFor(modelState, name);
   const reportedModel = currentModelFor(modelState, name) ?? usage?.current_model ?? undefined;
@@ -268,21 +259,6 @@ export function AgentDetailPanel({
     }
   };
 
-  const generateDescription = async () => {
-    setBusy('gen');
-    try {
-      const suggestion = await workspaceApi.generateMemberDescription(name);
-      if (suggestion) {
-        setDescription(suggestion);
-        setDescDirty(true);
-      } else toast.error('Could not generate a description');
-    } catch {
-      toast.error('Failed to generate description');
-    } finally {
-      setBusy(null);
-    }
-  };
-
   const toggleAutostart = async (on: boolean) => {
     setBusy('autostart');
     try {
@@ -313,9 +289,7 @@ export function AgentDetailPanel({
     await refreshAgents();
   };
 
-  const statusLine = isCatalogPreset
-    ? 'Available integration · Not connected'
-    : state === 'working'
+  const statusLine = state === 'working'
       ? runningChannel && threadTitle(runningChannel)
         ? `Working in ${threadTitle(runningChannel)}`
         : 'Working'
@@ -327,11 +301,7 @@ export function AgentDetailPanel({
           ? `Offline, last seen ${timeAgo(lastSeen)}`
           : 'Offline, never connected';
 
-  const typeLabel = isCatalogPreset
-    ? 'Catalog preset'
-    : agent.agentType
-      ? agent.agentType.replace(/^cloud:/, 'Cloud: ')
-      : 'Agent';
+  const typeLabel = agent.agentType?.replace(/^cloud:/, 'Cloud: ') ?? 'Agent';
 
   return (
     <div className="@container">
@@ -344,7 +314,7 @@ export function AgentDetailPanel({
             <span className="truncate text-2xs capitalize text-foreground-extra-muted">{typeLabel}</span>
           </div>
           <p className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-            <StatusDot state={isCatalogPreset ? 'offline' : state} />
+            <StatusDot state={state} />
             <span className={cn('truncate', state === 'working' && 'event-running')}>{statusLine}</span>
           </p>
         </div>
@@ -372,10 +342,10 @@ export function AgentDetailPanel({
                 Chat
               </Button>
             </>
-          ) : (
-            <Button variant="outline" size="sm" disabled={busy === 'connect'} onClick={connect}>
+          ) : !isCloud && (
+            <Button variant="outline" size="sm" disabled={busy === 'connect' || agent.status === 'launching'} onClick={connect}>
               {recentlyLost ? <RotateCw className="size-3.5" /> : <Plug className="size-3.5" />}
-              {busy === 'connect' ? 'Connecting…' : recentlyLost ? 'Reconnect' : 'Connect'}
+              {busy === 'connect' || agent.status === 'launching' ? 'Starting…' : 'Reconnect'}
             </Button>
           )}
           <Hint label="Close (Esc)">
@@ -392,124 +362,6 @@ export function AgentDetailPanel({
       </div>
 
       {/* ── Sections, label above value ── */}
-      {isCatalogPreset ? (
-        <div className="mt-3 grid grid-cols-1 gap-3 @2xl:grid-cols-2 @5xl:grid-cols-3">
-          <SubCard title="This session">
-            <div>
-              <FieldLabel>Model</FieldLabel>
-              <FieldValue className="text-muted-foreground">
-                <span className="truncate">Agent default</span>
-              </FieldValue>
-              <Help>Connect this agent to configure its runtime model.</Help>
-            </div>
-            {mode === 'master' && (
-              <div>
-                <FieldLabel>Lead agent</FieldLabel>
-                <label className="flex h-8 items-center gap-2.5 text-xs text-muted-foreground">
-                  <Switch size="sm" checked={false} disabled aria-label={`Make @${name} the lead`} />
-                  Not the lead
-                </label>
-                <Help>Connect and add this agent to the session to make it the lead.</Help>
-              </div>
-            )}
-          </SubCard>
-
-          <SubCard title="Integration info">
-            <div>
-              <FieldLabel>Description</FieldLabel>
-              <p className="text-xs leading-relaxed text-foreground">
-                {catalogEntry?.description || agent.description || 'Pre-configured catalog agent.'}
-              </p>
-            </div>
-            {catalogEntry?.tags && catalogEntry.tags.length > 0 && (
-              <div>
-                <FieldLabel>Capabilities</FieldLabel>
-                <div className="mt-1 flex flex-wrap gap-1.5">
-                  {catalogEntry.tags.map((t) => (
-                    <span key={t} className="rounded bg-surface2 px-1.5 py-0.5 font-mono text-3xs text-muted-foreground">
-                      {t}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
-            {catalogEntry?.homepage && (
-              <div className="pt-1">
-                <a
-                  href={catalogEntry.homepage}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
-                >
-                  Official website <ExternalLink className="size-3" />
-                </a>
-              </div>
-            )}
-          </SubCard>
-
-          <SubCard title="Installation & Command">
-            {catalogEntry?.install_command ? (
-              <div>
-                <FieldLabel>Install CLI command</FieldLabel>
-                <div className="flex h-8 min-w-0 items-center gap-2 rounded-md border border-border bg-surface2/60 px-2.5">
-                  <Terminal className="size-3.5 shrink-0 text-foreground-extra-muted" />
-                  <code className="min-w-0 flex-1 truncate font-mono text-xs text-foreground">
-                    {catalogEntry.install_command}
-                  </code>
-                  <Hint label={isCopied ? 'Copied' : 'Copy command'}>
-                    <button
-                      type="button"
-                      onClick={() => copyToClipboard(catalogEntry.install_command)}
-                      aria-label="Copy install command"
-                      className="grid size-5 place-items-center rounded text-foreground-extra-muted hover:text-foreground"
-                    >
-                      {isCopied ? <Check className="size-3" /> : <Copy className="size-3" />}
-                    </button>
-                  </Hint>
-                </div>
-                <Help>Run this command in your terminal to install the agent CLI, or click Connect to launch.</Help>
-              </div>
-            ) : null}
-            <div>
-              <FieldLabel>Alternative start command</FieldLabel>
-              <div className="flex h-8 min-w-0 items-center gap-2 rounded-md border border-border bg-surface2/60 px-2.5">
-                <Terminal className="size-3.5 shrink-0 text-foreground-extra-muted" />
-                <code className="min-w-0 flex-1 truncate font-mono text-xs text-foreground">
-                  wwj up
-                </code>
-                <Hint label={isCopied ? 'Copied' : 'Copy command'}>
-                  <button
-                    type="button"
-                    onClick={() => copyToClipboard('wwj up')}
-                    aria-label="Copy command"
-                    className="grid size-5 place-items-center rounded text-foreground-extra-muted hover:text-foreground"
-                  >
-                    {isCopied ? <Check className="size-3" /> : <Copy className="size-3" />}
-                  </button>
-                </Hint>
-              </div>
-              <Help>The local connector brings configured agents online.</Help>
-            </div>
-          </SubCard>
-
-          <SubCard title="Connection">
-            <div className="grid grid-cols-2 gap-2">
-              <div className="min-w-0">
-                <FieldLabel>Server</FieldLabel>
-                <FieldValue>
-                  <span className="truncate font-mono">This machine</span>
-                </FieldValue>
-              </div>
-              <div className="min-w-0">
-                <FieldLabel>Agent ID</FieldLabel>
-                <FieldValue>
-                  <span className="truncate font-mono">52hz:{name}</span>
-                </FieldValue>
-              </div>
-            </div>
-          </SubCard>
-        </div>
-      ) : (
         <div className="mt-3 grid grid-cols-1 gap-3 @2xl:grid-cols-2 @5xl:grid-cols-3">
           <SubCard title="This session">
             <div>
@@ -702,17 +554,6 @@ export function AgentDetailPanel({
           <div>
             <div className="mb-1 flex items-center justify-between">
               <FieldLabel htmlFor={`desc-${name}`}>Description</FieldLabel>
-              <Hint label="Draft one from this agent's activity and skills">
-                <button
-                  type="button"
-                  onClick={generateDescription}
-                  disabled={busy === 'gen'}
-                  className="inline-flex items-center gap-1 text-2xs text-muted-foreground hover:text-foreground disabled:opacity-50"
-                >
-                  <Sparkles className="size-3" />
-                  {busy === 'gen' ? 'Drafting…' : 'Draft'}
-                </button>
-              </Hint>
             </div>
             <textarea
               id={`desc-${name}`}
@@ -722,7 +563,7 @@ export function AgentDetailPanel({
                 setDescDirty(true);
               }}
               rows={2}
-              placeholder="What this agent is good at. The router reads this."
+              placeholder="Describe what this agent can help with."
               className="w-full resize-none rounded-md border border-border bg-background px-2.5 py-1.5 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
             />
             {descDirty && (
@@ -828,14 +669,6 @@ export function AgentDetailPanel({
           </SubCard>
         )}
       </div>
-      )}
-
-      {/* ── Rare and destructive: out of the way ── */}
-      {isCatalogPreset ? (
-        <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
-          <span>Official catalog preset. Click Connect above to launch and pair it with this workspace.</span>
-        </div>
-      ) : (
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
           <Button variant="ghost" size="sm" onClick={() => {
             setSelectedAgentName(name);
@@ -848,7 +681,6 @@ export function AgentDetailPanel({
             Remove from workspace
           </Button>
         </div>
-      )}
 
       <ConfirmDialog
         open={confirmRemove}

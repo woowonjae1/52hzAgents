@@ -25,19 +25,15 @@ contextBridge.exposeInMainWorld('electronBridge', {
   maximizeWindow: () => ipcRenderer.send('window-maximize'),
   closeWindow: () => ipcRenderer.send('window-close'),
   isMaximized: () => ipcRenderer.invoke('window-is-maximized'),
-  // Recolours the native caption-button glyphs when the app theme changes.
-  // The overlay is drawn by the OS, so CSS cannot reach it — without this the
-  // buttons keep one fixed grey and go low-contrast in light mode.
-  setTitleBarSymbolColor: (color) => ipcRenderer.send('window-titlebar-symbol-color', color),
+  getThemePreference: () => ipcRenderer.sendSync('get-window-theme-sync'),
   setTheme: (theme) => ipcRenderer.send('window-theme-changed', theme),
   /**
    * Fires after the window is maximised, unmaximised, restored or re-shown.
    *
    * The renderer needs to know because Chromium caches the rectangles it
    * collected from `-webkit-app-region: drag` and does not always recollect
-   * them when the OS changes the window's non-client area underneath it. When
-   * that cache goes stale the titlebar stops moving the window — see
-   * `AppTitlebar`, which re-asserts the region on this signal.
+   * them when the OS changes the window's non-client area. DesktopIntegration
+   * reasserts the renderer's drag regions on this signal.
    */
   onWindowStateChanged: (handler) => {
     if (typeof handler !== 'function') return () => {};

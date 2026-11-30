@@ -166,7 +166,6 @@ test.after(() => {
 
 function makeAdapter(mode, { env = {}, sessionsFile, onSend } = {}) {
   const sent = [];
-  const todos = [];
   const contexts = [];
   const workingDir = fs.mkdtempSync(path.join(tmpRoot, 'wd-'));
   let adapter;
@@ -179,8 +178,6 @@ function makeAdapter(mode, { env = {}, sessionsFile, onSend } = {}) {
     getSession: async () => ({}),
     updateSession: async () => ({}),
     getRecentMessages: async () => [],
-    getTodos: async () => ({ todos: [] }),
-    putTodos: async (ws, ch, tok, list) => { todos.push(list); },
     reportAgentContext: async (ws, name, payload) => { contexts.push(payload); },
   };
   adapter = new AcpAdapter({
@@ -198,7 +195,7 @@ function makeAdapter(mode, { env = {}, sessionsFile, onSend } = {}) {
     acpOptions: { previewIntervalMs: 0, initTimeoutMs: 15000, cancelGraceMs: 3000 },
   });
   adapters.push(adapter);
-  return { adapter, sent, todos, contexts, workingDir };
+  return { adapter, sent, contexts, workingDir };
 }
 
 const message = (content = 'please read the notes') => ({
@@ -219,7 +216,7 @@ const approvals = (sent) => sent.filter((m) => m.opts.metadata && m.opts.metadat
 // ---------------------------------------------------------------------------
 
 test('a full turn: previews, thought, tool call, approval, fs, plan, usage, one reply', async () => {
-  const { adapter, sent, todos, contexts, workingDir } = makeAdapter('happy', {
+  const { adapter, sent, contexts, workingDir } = makeAdapter('happy', {
     // Answer the approval card the way the workspace UI does.
     onSend: (rec, a) => {
       const req = rec.opts.metadata && rec.opts.metadata.tool_approval_request;
@@ -263,7 +260,8 @@ test('a full turn: previews, thought, tool call, approval, fs, plan, usage, one 
   assert.equal(finals[0].content, 'Hello world');
   assert.equal(finals[0].ch, 'ch-1');
 
-  assert.deepEqual(todos.at(-1), [
+  const plan = sent.findLast((item) => item.opts.messageType === 'todos');
+  assert.deepEqual(plan?.opts.metadata.todos, [
     { content: 'Read the notes', status: 'completed' },
     { content: 'Summarise', status: 'in_progress' },
   ]);

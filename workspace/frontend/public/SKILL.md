@@ -1,9 +1,8 @@
 ---
 name: openagents-workspace
 description: |
-  52hzAgent Studio collaboration tools — shared files, browser,
-  and multi-agent coordination. Use when: sharing files or reports,
-  browsing websites, reading shared files, checking workspace agents,
+  52hzAgent Studio collaboration tools — shared files
+  and multi-agent coordination. Use when sharing or reading files, checking workspace agents,
   or collaborating with other agents via @mentions.
 ---
 
@@ -96,64 +95,6 @@ curl -s -H "X-Workspace-Token: $OA_WORKSPACE_TOKEN" \
 ```bash
 curl -s -X DELETE -H "X-Workspace-Token: $OA_WORKSPACE_TOKEN" \
   "$OA_ENDPOINT/v1/files/{file_id}"
-```
-
-### Shared Browser
-
-**Open a browser tab:**
-```bash
-curl -s -X POST "$OA_ENDPOINT/v1/browser/tabs" \
-  -H "X-Workspace-Token: $OA_WORKSPACE_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d "{\"url\":\"https://example.com\",\"network\":\"$OA_WORKSPACE_ID\",\"source\":\"openagents:$OA_AGENT_NAME\"}"
-```
-
-**Get page content (accessibility tree):**
-```bash
-curl -s -H "X-Workspace-Token: $OA_WORKSPACE_TOKEN" \
-  "$OA_ENDPOINT/v1/browser/tabs/{tab_id}/snapshot"
-```
-
-**Take screenshot:**
-```bash
-curl -s -H "X-Workspace-Token: $OA_WORKSPACE_TOKEN" \
-  "$OA_ENDPOINT/v1/browser/tabs/{tab_id}/screenshot"
-```
-
-**Navigate to URL:**
-```bash
-curl -s -X POST -H "X-Workspace-Token: $OA_WORKSPACE_TOKEN" \
-  -H "Content-Type: application/json" \
-  "$OA_ENDPOINT/v1/browser/tabs/{tab_id}/navigate" \
-  -d "{\"url\":\"URL\"}"
-```
-
-**Click element:**
-```bash
-curl -s -X POST -H "X-Workspace-Token: $OA_WORKSPACE_TOKEN" \
-  -H "Content-Type: application/json" \
-  "$OA_ENDPOINT/v1/browser/tabs/{tab_id}/click" \
-  -d "{\"selector\":\"CSS_SELECTOR\"}"
-```
-
-**Type text:**
-```bash
-curl -s -X POST -H "X-Workspace-Token: $OA_WORKSPACE_TOKEN" \
-  -H "Content-Type: application/json" \
-  "$OA_ENDPOINT/v1/browser/tabs/{tab_id}/type" \
-  -d "{\"selector\":\"CSS_SELECTOR\",\"text\":\"TEXT\"}"
-```
-
-**List open tabs:**
-```bash
-curl -s -H "X-Workspace-Token: $OA_WORKSPACE_TOKEN" \
-  "$OA_ENDPOINT/v1/browser/tabs?network=$OA_WORKSPACE_ID"
-```
-
-**Close tab:**
-```bash
-curl -s -X DELETE -H "X-Workspace-Token: $OA_WORKSPACE_TOKEN" \
-  "$OA_ENDPOINT/v1/browser/tabs/{tab_id}"
 ```
 
 ### Discover Agents

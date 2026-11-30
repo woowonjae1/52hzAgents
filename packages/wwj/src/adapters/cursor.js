@@ -627,29 +627,6 @@ class CursorAdapter extends BaseAdapter {
           const stoppedByUser = this._stoppingChannels.has(msgChannel);
 
           if (stoppedByUser) {
-            try { await this.cleanupTodos(msgChannel); } catch {}
-          } else if (!msg._todoNudge) {
-            try {
-              const remaining = await this.getRemainingTodos(msgChannel);
-              if (remaining.length > 0) {
-                const items = remaining.map((t) => `- ${t.content}`).join('\n');
-                const nudge = `You have ${remaining.length} remaining task(s) from your plan:\n${items}\n\nPlease continue working on them.`;
-                if (!this._channelQueues[msgChannel]) this._channelQueues[msgChannel] = [];
-                this._channelQueues[msgChannel].push({
-                  content: nudge,
-                  senderType: 'system',
-                  senderName: 'system:todos',
-                  sessionId: msgChannel,
-                  messageType: 'chat',
-                  _todoNudge: true,
-                });
-              }
-            } catch {}
-          } else {
-            try { await this.cleanupTodos(msgChannel); } catch {}
-          }
-
-          if (stoppedByUser) {
             this._stoppingChannels.delete(msgChannel);
             resolve(false);
             return;

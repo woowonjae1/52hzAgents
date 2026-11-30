@@ -33,7 +33,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { Hint } from '@/components/ui/hint';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
-import { useTheme } from 'next-themes';
 import { isToday, isYesterday, subDays, isAfter } from 'date-fns';
 import type { WorkspaceSession } from '@/lib/types';
 
@@ -117,7 +116,6 @@ export function WorkbenchSidebarContent() {
     createSession,
     renameSession,
     updateSession,
-    routines,
     activeProjectDir,
     setActiveProjectDir,
   } = useWorkspace();
@@ -140,8 +138,6 @@ export function WorkbenchSidebarContent() {
   const gitAdditions = gitStatus?.additions;
   const gitDeletions = gitStatus?.deletions;
 
-  const { resolvedTheme } = useTheme();
-  const [mounted, setMounted] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState('');
@@ -152,11 +148,8 @@ export function WorkbenchSidebarContent() {
   const onlineAgentsCount = useMemo(() => agents.filter((a) => a.status === 'online').length, [agents]);
 
   React.useEffect(() => {
-    setMounted(true);
     setPinnedIds(loadPinnedSessionIds());
   }, []);
-
-  const isDark = mounted && resolvedTheme === 'dark';
 
   const togglePinSession = useCallback((sessionId: string, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -194,24 +187,17 @@ export function WorkbenchSidebarContent() {
     return active?.workingDir || sessions.find((s) => s.workingDir)?.workingDir || null;
   }, [sessions, currentSessionId]);
 
-  const hasPendingRoutineApproval = useMemo(
-    () => (routines || []).some((r) => r.status === 'pending_approval'),
-    [routines]
-  );
-
-  // Detect whether a session needs review / approval ("Raised Hand" in cdesktop)
   const sessionNeedsAttention = useCallback(
     (session: WorkspaceSession): boolean => {
       const isActiveSession = session.sessionId === currentSessionId;
       if (isActiveSession && reviewCommentCount > 0) return true;
-      if (isActiveSession && hasPendingRoutineApproval) return true;
       const lastMsg = lastMessageBySession[session.sessionId];
       if (lastMsg?.content && /approval|permission|review needed|waiting for your review/i.test(lastMsg.content)) {
         return true;
       }
       return false;
     },
-    [currentSessionId, reviewCommentCount, hasPendingRoutineApproval, lastMessageBySession]
+    [currentSessionId, reviewCommentCount, lastMessageBySession]
   );
 
   // Grouped into cdesktop's smart status buckets + chronological buckets
@@ -665,13 +651,11 @@ export function WorkbenchSidebarContent() {
           <Tooltip>
             <TooltipTrigger asChild>
               <ThemeToggle
-                variant="circle"
-                start="bottom-right"
                 className="size-7 rounded-lg text-foreground-extra-muted hover:text-foreground hover:bg-surface2/60 transition-colors"
                 iconClassName="size-3.5"
               />
             </TooltipTrigger>
-            <TooltipContent side="top">{isDark ? 'Light mode' : 'Dark mode'}</TooltipContent>
+            <TooltipContent side="top">Toggle Theme</TooltipContent>
           </Tooltip>
         </div>
       </div>

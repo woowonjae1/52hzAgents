@@ -12,7 +12,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Menu, MessageSquare, FileText, Globe, Plus, Network, ArrowLeft } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { SidebarContent } from './sidebar-content';
+import { WorkbenchSidebarContent } from '@/components/workbench/workbench-sidebar-content';
 import { useLayout, type ViewMode } from './layout-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { cn } from '@/lib/utils';
@@ -76,7 +76,7 @@ export function MobileHeader() {
                     <SheetTitle className="sr-only">Navigation</SheetTitle>
                   </SheetHeader>
                   <SheetBody className="flex grow p-0">
-                    <SidebarContent />
+                    <WorkbenchSidebarContent />
                   </SheetBody>
                 </SheetContent>
               </Sheet>

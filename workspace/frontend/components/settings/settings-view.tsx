@@ -30,7 +30,6 @@ import {
   FileText,
   FileDiff,
   Layers,
-  Plug,
   MonitorPlay,
   Power,
   Palette,
@@ -51,7 +50,6 @@ import { AgentAvatar } from '@/components/agents/agent-avatar';
 import { SignalMark } from '@/components/brand/signal-mark';
 import { useMarkColor } from '@/hooks/use-mark-color';
 import { MARK_COLOR_PRESETS, DEFAULT_MARK_COLOR } from '@/lib/mark-color-store';
-import { ConnectAgentView } from '@/components/connect/connect-agent-view';
 
 export function SettingsView() {
   const { workspace, token, refreshWorkspace, agents, currentSessionId, setSessionMaster, addParticipant, removeParticipant, sessions } = useWorkspace();
@@ -96,7 +94,6 @@ export function SettingsView() {
   const [autostart, setAutostart] = useState(false);
   const [isDesktop, setIsDesktop] = useState(false);
   const [exporting, setExporting] = useState(false);
-  const [showConnectAgent, setShowConnectAgent] = useState(false);
   const [markColor, setMarkColor] = useMarkColor();
 
   const { isCopied: urlCopied, copyToClipboard: copyUrl } = useCopyToClipboard();
@@ -180,10 +177,7 @@ export function SettingsView() {
             return (
               <button
                 key={item.id}
-                onClick={() => {
-                  setShowConnectAgent(false);
-                  setSettingsTab(item.id);
-                }}
+                onClick={() => setSettingsTab(item.id)}
                 className={cn(
                   'flex items-center gap-3 px-3 py-2 rounded-xl text-left ui-transition',
                   active
@@ -452,177 +446,144 @@ export function SettingsView() {
           {/* Tab 2: Manage Agents & Runtimes */}
           {settingsTab === 'agents' && (
             <div className="max-w-4xl w-full mx-auto px-8 py-8 space-y-6 animate-[fadeIn_0.15s_ease-out]">
-              {showConnectAgent ? (
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <button
-                      onClick={() => setShowConnectAgent(false)}
-                      className="inline-flex items-center gap-1.5 text-xs text-foreground-muted hover:text-foreground font-medium"
-                    >
-                      <ArrowLeft className="size-3.5" />
-                      <span>Back to agents</span>
-                    </button>
-                  </div>
-                  <div className="rounded-2xl border border-border/60 bg-surface1 p-6">
-                    <ConnectAgentView />
-                  </div>
+              <div className="flex items-center justify-between p-6 rounded-2xl bg-surface1 border border-border/60 shadow-sm">
+                <div>
+                  <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
+                    <Users className="size-5 text-primary" />
+                    Agents & roles
+                  </h2>
+                  <p className="text-xs text-foreground-muted mt-1">
+                    {agents.filter(a => a.status === 'online').length} of {agents.length} agents online. Manage roles and thread participants.
+                  </p>
                 </div>
-              ) : (
-                <>
-                  <div className="flex items-center justify-between p-6 rounded-2xl bg-surface1 border border-border/60 shadow-sm">
-                    <div>
-                      <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
-                        <Users className="size-5 text-primary" />
-                        Agents & roles
-                      </h2>
-                      <p className="text-xs text-foreground-muted mt-1">
-                        {agents.filter(a => a.status === 'online').length} of {agents.length} agents online. Name a thread leader, give an agent a role, or connect a new one.
-                      </p>
+
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {agents.length === 0 ? (
+                  <div className="col-span-2 p-10 rounded-2xl bg-surface1 border border-border/60 text-center space-y-3">
+                    <div className="size-12 rounded-2xl bg-surface2 mx-auto flex items-center justify-center text-foreground-muted">
+                      <Bot className="size-6" />
                     </div>
-
-                    <Button
-                      onClick={() => setShowConnectAgent(true)}
-                      className="bg-primary text-primary-foreground text-xs h-8.5 px-3.5 flex items-center gap-1.5 shadow-xs"
-                    >
-                      <Plug className="size-3.5" />
-                      <span>Connect agent</span>
-                    </Button>
+                    <h3 className="text-sm font-semibold text-foreground">No agents connected</h3>
+                    <p className="text-xs text-foreground-muted max-w-sm mx-auto">
+                      Open Agent Team to connect an agent.
+                    </p>
                   </div>
+                ) : (
+                  agents.map((agent) => {
+                    const isOnline = agent.status === 'online';
+                    const isMaster = currentSession?.master === agent.agentName;
+                    const inCurrentSession = currentSession?.participants?.includes(agent.agentName);
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {agents.length === 0 ? (
-                      <div className="col-span-2 p-10 rounded-2xl bg-surface1 border border-border/60 text-center space-y-3">
-                        <div className="size-12 rounded-2xl bg-surface2 mx-auto flex items-center justify-center text-foreground-muted">
-                          <Bot className="size-6" />
-                        </div>
-                        <h3 className="text-sm font-semibold text-foreground">No agents online</h3>
-                        <p className="text-xs text-foreground-muted max-w-sm mx-auto">
-                          No agent is connected yet. Use Connect agent, top right, to hook up Claude CLI, Antigravity, OpenClaw, or a custom agent.
-                        </p>
-                        <Button
-                          onClick={() => setShowConnectAgent(true)}
-                          size="sm"
-                          className="text-xs mt-2"
-                        >
-                          Connect an agent
-                        </Button>
-                      </div>
-                    ) : (
-                      agents.map((agent) => {
-                        const isOnline = agent.status === 'online';
-                        const isMaster = currentSession?.master === agent.agentName;
-                        const inCurrentSession = currentSession?.participants?.includes(agent.agentName);
-
-                        return (
-                          <div
-                            key={agent.agentName}
-                            className="p-4 rounded-2xl bg-surface1 border border-border/60 flex flex-col justify-between space-y-3 hover:border-border transition-colors"
-                          >
-                            <div className="flex items-start justify-between gap-3">
-                              <div className="flex items-center gap-3 min-w-0">
-                                <div className="relative">
-                                  <AgentAvatar name={agent.agentName} size={36} />
-                                  <span className={cn(
-                                    'absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full ring-2 ring-surface1',
-                                    isOnline ? 'bg-status-success' : 'bg-foreground-extra-muted'
-                                  )} />
-                                </div>
-                                <div className="min-w-0">
-                                  <div className="flex items-center gap-2">
-                                    <span className="text-sm font-semibold text-foreground truncate">{agent.agentName}</span>
-                                    {isMaster && (
-                                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-3xs font-medium bg-status-warning/10 text-status-warning border border-status-warning/20">
-                                        <Crown className="size-2.5" /> Leader
-                                      </span>
-                                    )}
-                                  </div>
-                                  <span className="text-2xs text-foreground-extra-muted uppercase font-mono">
-                                    {agent.agentType || 'Local Agent'}
-                                  </span>
-                                </div>
-                              </div>
-
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                <Hint label={agent.autostart ? 'Connects on launch — click to turn off' : 'Does not connect on launch — click to turn on'}>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleToggleAgentAutostart(agent.agentName, !!agent.autostart)}
-                                    className={cn(
-                                      'inline-flex items-center gap-1 text-3xs px-2 py-0.5 rounded-full font-medium transition-colors border',
-                                      agent.autostart
-                                        ? 'bg-primary/10 border-primary/30 text-primary hover:bg-primary/20'
-                                        : 'bg-surface2/60 border-border/60 text-foreground-extra-muted hover:text-foreground-muted'
-                                    )}
-                                  >
-                                    <Power className="size-2.5" />
-                                    <span>{agent.autostart ? 'Auto' : 'Manual'}</span>
-                                  </button>
-                                </Hint>
-
-                                <span className={cn(
-                                  'text-3xs px-2 py-0.5 rounded-full font-medium',
-                                  isOnline ? 'bg-status-success/10 text-status-success' : 'bg-surface2 text-foreground-muted'
-                                )}>
-                                  {isOnline ? 'Online' : 'Offline'}
-                                </span>
-                              </div>
+                    return (
+                      <div
+                        key={agent.agentName}
+                        className="p-4 rounded-2xl bg-surface1 border border-border/60 flex flex-col justify-between space-y-3 hover:border-border transition-colors"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="relative">
+                              <AgentAvatar name={agent.agentName} size={36} />
+                              <span className={cn(
+                                'absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full ring-2 ring-surface1',
+                                isOnline ? 'bg-status-success' : 'bg-foreground-extra-muted'
+                              )} />
                             </div>
-
-                            <p className="text-xs text-foreground-muted line-clamp-2 leading-relaxed">
-                              {agent.description || 'No description. Use the role settings below to give this agent a prompt and a remit.'}
-                            </p>
-
-                            <div className="pt-2 border-t border-border/60 flex items-center justify-between gap-2">
-                              <div className="flex items-center gap-1.5">
-                                {currentSessionId && (
-                                  <Hint label="Make this the leader of the thread">
-                                    <button
-                                      onClick={() => setSessionMaster(currentSessionId, agent.agentName)}
-                                      className={cn(
-                                        'px-2 py-1 rounded-lg text-xs font-medium transition-colors inline-flex items-center gap-1',
-                                        isMaster ? 'bg-status-warning/15 text-status-warning font-medium' : 'bg-surface2 text-foreground-muted hover:text-foreground'
-                                      )}
-                                    >
-                                      <Crown className="size-3" />
-                                      <span>{isMaster ? 'Leader' : 'Make leader'}</span>
-                                    </button>
-                                  </Hint>
-                                )}
-
-                                {currentSessionId && (
-                                  inCurrentSession ? (
-                                    <button
-                                      onClick={() => removeParticipant(currentSessionId, agent.agentName)}
-                                      className="px-2 py-1 rounded-lg text-xs font-medium bg-surface2 text-status-danger hover:bg-status-danger/10 transition-colors"
-                                    >
-                                      Remove from thread
-                                    </button>
-                                  ) : (
-                                    <button
-                                      onClick={() => addParticipant(currentSessionId, agent.agentName)}
-                                      className="px-2 py-1 rounded-lg text-xs font-medium bg-surface2 text-primary hover:bg-primary/10 transition-colors"
-                                    >
-                                      Add to thread
-                                    </button>
-                                  )
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <span className="text-sm font-semibold text-foreground truncate">{agent.agentName}</span>
+                                {isMaster && (
+                                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-3xs font-medium bg-status-warning/10 text-status-warning border border-status-warning/20">
+                                    <Crown className="size-2.5" /> Leader
+                                  </span>
                                 )}
                               </div>
-
-                              <button
-                                onClick={() => setSelectedAgentName(agent.agentName)}
-                                className="text-xs text-foreground-muted hover:text-foreground inline-flex items-center gap-1"
-                              >
-                                <span>Role</span>
-                                <ChevronRight className="size-3" />
-                              </button>
+                              <span className="text-2xs text-foreground-extra-muted uppercase font-mono">
+                                {agent.agentType || 'Local Agent'}
+                              </span>
                             </div>
                           </div>
-                        );
-                      })
-                    )}
-                  </div>
-                </>
-              )}
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <Hint label={agent.autostart ? 'Connects on launch — click to turn off' : 'Does not connect on launch — click to turn on'}>
+                              <button
+                                type="button"
+                                onClick={() => handleToggleAgentAutostart(agent.agentName, !!agent.autostart)}
+                                className={cn(
+                                  'inline-flex items-center gap-1 text-3xs px-2 py-0.5 rounded-full font-medium transition-colors border',
+                                  agent.autostart
+                                    ? 'bg-primary/10 border-primary/30 text-primary hover:bg-primary/20'
+                                    : 'bg-surface2/60 border-border/60 text-foreground-extra-muted hover:text-foreground-muted'
+                                )}
+                              >
+                                <Power className="size-2.5" />
+                                <span>{agent.autostart ? 'Auto' : 'Manual'}</span>
+                              </button>
+                            </Hint>
+
+                            <span className={cn(
+                              'text-3xs px-2 py-0.5 rounded-full font-medium',
+                              isOnline ? 'bg-status-success/10 text-status-success' : 'bg-surface2 text-foreground-muted'
+                            )}>
+                              {isOnline ? 'Online' : 'Offline'}
+                            </span>
+                          </div>
+                        </div>
+
+                        <p className="text-xs text-foreground-muted line-clamp-2 leading-relaxed">
+                          {agent.description || 'No description. Use the role settings below to give this agent a prompt and a remit.'}
+                        </p>
+
+                        <div className="pt-2 border-t border-border/60 flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5">
+                            {currentSessionId && (
+                              <Hint label="Make this the leader of the thread">
+                                <button
+                                  onClick={() => setSessionMaster(currentSessionId, agent.agentName)}
+                                  className={cn(
+                                    'px-2 py-1 rounded-lg text-xs font-medium transition-colors inline-flex items-center gap-1',
+                                    isMaster ? 'bg-status-warning/15 text-status-warning font-medium' : 'bg-surface2 text-foreground-muted hover:text-foreground'
+                                  )}
+                                >
+                                  <Crown className="size-3" />
+                                  <span>{isMaster ? 'Leader' : 'Make leader'}</span>
+                                </button>
+                              </Hint>
+                            )}
+
+                            {currentSessionId && (
+                              inCurrentSession ? (
+                                <button
+                                  onClick={() => removeParticipant(currentSessionId, agent.agentName)}
+                                  className="px-2 py-1 rounded-lg text-xs font-medium bg-surface2 text-status-danger hover:bg-status-danger/10 transition-colors"
+                                >
+                                  Remove from thread
+                                </button>
+                              ) : (
+                                <button
+                                  onClick={() => addParticipant(currentSessionId, agent.agentName)}
+                                  className="px-2 py-1 rounded-lg text-xs font-medium bg-surface2 text-primary hover:bg-primary/10 transition-colors"
+                                >
+                                  Add to thread
+                                </button>
+                              )
+                            )}
+                          </div>
+
+                          <button
+                            onClick={() => setSelectedAgentName(agent.agentName)}
+                            className="text-xs text-foreground-muted hover:text-foreground inline-flex items-center gap-1"
+                          >
+                            <span>Role</span>
+                            <ChevronRight className="size-3" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
             </div>
           )}
         </div>
