@@ -5,7 +5,6 @@ import { PanelLeft, SquarePen } from 'lucide-react';
 import { useLayout } from './layout-context';
 import { SignalMark } from '@/components/brand/signal-mark';
 import { useWorkspace } from '@/lib/workspace-context';
-import { NotificationBell } from '@/components/notifications/notification-bell';
 import { toast } from '@/lib/toast';
 
 export function SidebarHeader() {
@@ -65,7 +64,6 @@ export function SidebarHeader() {
             <SquarePen className="size-4" />
           </button>
         </Hint>
-        <NotificationBell />
       </div>
     </div>
   );

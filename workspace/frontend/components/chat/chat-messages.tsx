@@ -5,7 +5,6 @@ import { ChatMessage } from './chat-message';
 import { IntermediateSteps } from './intermediate-steps';
 import { ThinkingMessage } from './thinking-message';
 import { isThinkingText } from './message-kinds';
-import { SpeechActEvent } from './speech-act-event';
 import { WorkingIndicator } from './working-indicator';
 import { AgentAvatar } from '@/components/agents/agent-avatar';
 import { Button } from '@/components/ui/button';
@@ -106,36 +105,6 @@ export function ChatMessages({ messages, agents, showAllSteps, className, scroll
   const containerRef = useRef<HTMLDivElement>(null);
   const [showScrollBtn, setShowScrollBtn] = useState(false);
   const [unseenCount, setUnseenCount] = useState(0);
-
-  const { openPreview } = useLayout();
-
-  // Auto-open the Local Preview panel when an agent reports a live dev server.
-  //
-  // Keyed on the reporting message's id, not on the URL: re-opening on every
-  // render would fight the user if they navigated the panel elsewhere, and
-  // keying on the URL alone would miss a restart that lands on the same port.
-  // Only the newest report acts, and only once — a channel scrolled back into
-  // view must not re-hijack the panel with an hours-old address.
-  const handledPreviewRef = useRef<string | null>(null);
-  useEffect(() => {
-    // Only auto-open if window is wide enough (>= 1024px) so narrow windows aren't crushed
-    if (typeof window !== 'undefined' && window.innerWidth < 1024) return;
-
-    for (let i = messages.length - 1; i >= 0; i--) {
-      const preview = messages[i].metadata?.preview;
-      if (!preview?.url) continue;
-      const id = messages[i].messageId;
-      if (!id || handledPreviewRef.current === id) return;
-      handledPreviewRef.current = id;
-      // Only auto-open for live servers reported recently (< 30s)
-      const ca = messages[i].createdAt;
-      const msgTime = typeof ca === 'string' || typeof ca === 'number' ? new Date(ca).getTime() : 0;
-      if (msgTime > 0 && Date.now() - msgTime > 30_000) return;
-
-      openPreview(preview.url);
-      return;
-    }
-  }, [messages, openPreview]);
 
   const prevLengthRef = useRef(0);
   // Track first/last message identity to distinguish prepend (older history
@@ -959,13 +928,7 @@ export function ChatMessages({ messages, agents, showAllSteps, className, scroll
                       {group.label}
                     </div>
                   </div>
-                ) : group.type === 'speech_act' ? (
-                  <SpeechActEvent
-                    message={group.message}
-                    actType={group.actType}
-                    summary={group.summary}
-                  />
-                ) : group.type === 'thinking' ? (
+                ) : group.type === 'speech_act' ? null : group.type === 'thinking' ? (
                   <ThinkingMessage
                     sender={group.sender}
                     messages={group.messages}

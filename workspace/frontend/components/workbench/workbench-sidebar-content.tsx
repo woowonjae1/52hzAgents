@@ -536,60 +536,8 @@ export function WorkbenchSidebarContent() {
           </span>
         </button>
 
-        {/* Primary Workbench Destinations */}
+        {/* Primary Workbench Destination: Agent Team */}
         <nav aria-label="Workbench destinations" className="space-y-0.5 pt-1">
-          <button
-            type="button"
-            onClick={() => {
-              setViewMode('threads');
-              if (activeRightTab === 'diff') setActiveRightTab(null);
-              if (isMobile) openMobileDetail();
-            }}
-            className={cn(
-              'w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer',
-              viewMode === 'threads' && activeRightTab !== 'diff'
-                ? 'bg-surface2 text-foreground font-semibold shadow-2xs border border-border/60'
-                : 'text-foreground-muted hover:text-foreground hover:bg-surface2/60 border border-transparent'
-            )}
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              <MessageSquare className="size-3.5 text-primary shrink-0" />
-              <span className="truncate">Sessions</span>
-            </div>
-            <span className="text-3xs font-mono px-1.5 py-0.2 rounded-full bg-surface3/70 text-foreground-extra-muted">
-              {validSessions.length}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setViewMode('threads');
-              setActiveRightTab('diff');
-              if (isMobile) openMobileDetail();
-            }}
-            className={cn(
-              'w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer group',
-              viewMode === 'threads' && activeRightTab === 'diff'
-                ? 'bg-surface2 text-foreground font-semibold shadow-2xs border border-border/60'
-                : 'text-foreground-muted hover:text-foreground hover:bg-surface2/60 border border-transparent'
-            )}
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              <FileDiff className="size-3.5 text-foreground-muted group-hover:text-foreground shrink-0 transition-colors" />
-              <span className="truncate">Review & Diff</span>
-            </div>
-            {gitDiffCount > 0 ? (
-              <span className="inline-flex items-center gap-1 text-3xs font-medium px-1.5 py-0.2 rounded-full bg-primary/10 text-primary border border-primary/25 font-mono">
-                <span>{gitDiffCount} {gitDiffCount === 1 ? 'file' : 'files'}</span>
-              </span>
-            ) : (
-              <span className="text-3xs font-mono px-1.5 py-0.2 rounded-full bg-surface3/70 text-foreground-extra-muted">
-                clean
-              </span>
-            )}
-          </button>
-
           <button
             type="button"
             onClick={() => {
@@ -611,44 +559,6 @@ export function WorkbenchSidebarContent() {
               <span className="size-1.5 rounded-full bg-emerald-500 shrink-0" />
               <span>{onlineAgentsCount} online</span>
             </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setViewMode('skills');
-              if (isMobile) openMobileDetail();
-            }}
-            className={cn(
-              'w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer group',
-              viewMode === 'skills'
-                ? 'bg-surface2 text-foreground font-semibold shadow-2xs border border-border/60'
-                : 'text-foreground-muted hover:text-foreground hover:bg-surface2/60 border border-transparent'
-            )}
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              <Blocks className="size-3.5 text-foreground-muted group-hover:text-foreground shrink-0 transition-colors" />
-              <span className="truncate">Skills & MCP</span>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setViewMode('tasks');
-              if (isMobile) openMobileDetail();
-            }}
-            className={cn(
-              'w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer group',
-              viewMode === 'tasks'
-                ? 'bg-surface2 text-foreground font-semibold shadow-2xs border border-border/60'
-                : 'text-foreground-muted hover:text-foreground hover:bg-surface2/60 border border-transparent'
-            )}
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              <Clock3 className="size-3.5 text-foreground-muted group-hover:text-foreground shrink-0 transition-colors" />
-              <span className="truncate">Tasks & Automations</span>
-            </div>
           </button>
         </nav>
 

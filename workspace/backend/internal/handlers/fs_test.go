@@ -116,10 +116,13 @@ func TestGetFSTreeAndContentEndpoints(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	token := "ws_fs_secret"
+	hash := hashWorkspaceToken(token)
 	ws := models.Workspace{
-		ID:   "ws-fs-test",
-		Name: "FS Test",
-		Slug: "fs-test",
+		ID:           "ws-fs-test",
+		Name:         "FS Test",
+		Slug:         "fs-test",
+		PasswordHash: &hash,
 	}
 	db.DB.Create(&ws)
 
@@ -132,15 +135,42 @@ func TestGetFSTreeAndContentEndpoints(t *testing.T) {
 	db.DB.Create(&channel)
 
 	router := gin.New()
-	router.Use(func(c *gin.Context) {
-		c.Set("workspace", &ws)
-		c.Next()
-	})
 	router.GET("/v1/fs/tree", GetFSTree)
 	router.GET("/v1/fs/content", GetFSFileContent)
 
+	// Unauthenticated request must be rejected
+	unauthReq := httptest.NewRequest(http.MethodGet, "/v1/fs/tree?network=ws-fs-test&channel=ch-fs-test", nil)
+	unauthReq.RemoteAddr = "127.0.0.1:12345"
+	wUnauth := httptest.NewRecorder()
+	router.ServeHTTP(wUnauth, unauthReq)
+	if wUnauth.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 without token, got %d", wUnauth.Code)
+	}
+
+	// Non-loopback request must be rejected
+	remoteReq := httptest.NewRequest(http.MethodGet, "/v1/fs/tree?network=ws-fs-test&channel=ch-fs-test", nil)
+	remoteReq.RemoteAddr = "203.0.113.10:12345"
+	remoteReq.Header.Set("X-Workspace-Token", token)
+	wRemote := httptest.NewRecorder()
+	router.ServeHTTP(wRemote, remoteReq)
+	if wRemote.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for non-loopback client, got %d", wRemote.Code)
+	}
+
+	// Arbitrary ?dir= without bound channel must be rejected
+	dirBypassReq := httptest.NewRequest(http.MethodGet, "/v1/fs/tree?network=ws-fs-test&dir="+tempDir, nil)
+	dirBypassReq.RemoteAddr = "127.0.0.1:12345"
+	dirBypassReq.Header.Set("X-Workspace-Token", token)
+	wBypass := httptest.NewRecorder()
+	router.ServeHTTP(wBypass, dirBypassReq)
+	if wBypass.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 when omitting channel for ?dir=, got %d", wBypass.Code)
+	}
+
 	// Test GET /v1/fs/tree
-	req := httptest.NewRequest(http.MethodGet, "/v1/fs/tree?channel=ch-fs-test", nil)
+	req := httptest.NewRequest(http.MethodGet, "/v1/fs/tree?network=ws-fs-test&channel=ch-fs-test", nil)
+	req.RemoteAddr = "127.0.0.1:12345"
+	req.Header.Set("X-Workspace-Token", token)
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, req)
 
@@ -157,7 +187,9 @@ func TestGetFSTreeAndContentEndpoints(t *testing.T) {
 	}
 
 	// Test GET /v1/fs/content
-	reqContent := httptest.NewRequest(http.MethodGet, "/v1/fs/content?channel=ch-fs-test&path=sample.txt", nil)
+	reqContent := httptest.NewRequest(http.MethodGet, "/v1/fs/content?network=ws-fs-test&channel=ch-fs-test&path=sample.txt", nil)
+	reqContent.RemoteAddr = "127.0.0.1:12345"
+	reqContent.Header.Set("X-Workspace-Token", token)
 	wContent := httptest.NewRecorder()
 	router.ServeHTTP(wContent, reqContent)
 

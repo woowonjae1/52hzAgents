@@ -501,31 +501,16 @@ export interface AgentUsage {
   updated_at: string;
 }
 
-/** GET /v1/workspaces/:id/tokens/stats, per agent. Generated from the Go struct. */
-export type AgentTokenStat = Wire.AgentTokenStat;
-
-/**
- * How full ONE agent's own context is in ONE channel, as that agent's CLI
- * measured it on its last turn there. Context belongs to the agent -- each one
- * resumes its own per-channel session -- so there is no single "channel
- * context"; there is one of these per agent that has worked in the channel.
- */
 export interface AgentContext {
   agentName: string;
   channelName: string;
-  /** Prompt tokens of the agent's last model call, cache reads included. */
   promptTokens: number;
-  /** 0 when unknown. */
   contextWindow: number;
-  /** 'reported' = stated by the CLI; 'model' = looked up from the model name. */
   windowSource: 'reported' | 'model' | '';
   model: string;
   compactedAt: string | null;
   updatedAt: string;
 }
-
-/** GET /v1/workspaces/:id/tokens/stats. Generated from the Go struct. */
-export type WorkspaceTokenStats = Wire.WorkspaceTokenStatsResponse;
 
 export interface ApiResponse<T = unknown> {
   success: boolean;

@@ -10,10 +10,7 @@ import {
   MoreHorizontal,
   Filter,
   Download,
-  FileDiff,
-  Columns2,
 } from 'lucide-react';
-import { useSessionGridOptional } from '@/lib/session-grid-context';
 import { useLayout } from '@/components/layout/layout-context';
 import { Hint } from '@/components/ui/hint';
 import { GitChip } from '@/components/git/git-chip';
@@ -31,7 +28,7 @@ import { isComposing } from '@/lib/ime';
 import { cn } from '@/lib/utils';
 import { SidebarExpandButton } from '@/components/layout/sidebar-expand-button';
 import { isDraftSessionId } from '@/lib/workspace-context';
-import type { WorkspaceMessage, WorkspaceAgent, WorkspaceSession } from '@/lib/types';
+import type { WorkspaceAgent, WorkspaceSession } from '@/lib/types';
 import type { GitStatus } from '@/lib/use-git-status';
 
 function basename(pathStr: string): string {
@@ -51,7 +48,6 @@ export interface ChannelHeaderProps {
   gitChannelId: string | null;
   gitStatus: GitStatus | null;
   refreshGit: () => Promise<void>;
-  outputsCount: number;
   isStudioOpen: boolean;
   filterOpen: boolean;
   filterActive: boolean;
@@ -75,7 +71,6 @@ export function ChannelHeader({
   gitChannelId,
   gitStatus,
   refreshGit,
-  outputsCount,
   isStudioOpen,
   filterOpen,
   filterActive,
@@ -89,8 +84,7 @@ export function ChannelHeader({
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState('');
   const titleInputRef = useRef<HTMLInputElement>(null);
-  const { activeRightTab, setActiveRightTab, setViewMode, openSettings } = useLayout();
-  const grid = useSessionGridOptional();
+  const { openSettings } = useLayout();
 
   const startEditingTitle = () => {
     if (isDM) return;
@@ -167,7 +161,7 @@ export function ChannelHeader({
                   openSettings('agents');
                 }}
                 className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-surface2/60 hover:bg-surface3 border border-border/60 text-[10.5px] font-medium text-foreground-muted hover:text-foreground transition-all desktop-tactile cursor-pointer select-none shrink-0"
-                title="Open Agents Management"
+                title="Manage Agents"
               >
                 <span className="size-1.5 rounded-full bg-status-success animate-pulse shrink-0" />
                 <span>
@@ -181,7 +175,7 @@ export function ChannelHeader({
                     if (total > 0) {
                       return `${total} agent${total > 1 ? 's' : ''} (offline)`;
                     }
-                    return 'no agents configured';
+                    return 'no agents';
                   })()}
                 </span>
               </button>
@@ -191,7 +185,6 @@ export function ChannelHeader({
 
         <span className="ml-auto" aria-hidden />
 
-        {/* Live working indicator in header */}
         {!isDM && workingHere.length > 0 && (
           <div className="hidden sm:flex items-baseline gap-2 shrink min-w-0 max-w-[45%]">
             <span className="event-running inline-flex items-baseline gap-1.5 text-xs min-w-0 text-foreground-muted">
@@ -204,55 +197,10 @@ export function ChannelHeader({
 
       <div className="flex items-center gap-2 shrink-0">
         <GitChip channelId={gitChannelId} status={gitStatus} refresh={refreshGit} />
-        {gitStatus?.files && gitStatus.files.length > 0 && (
-          <Hint label={`Review ${gitStatus.files.length} modified file${gitStatus.files.length > 1 ? 's' : ''} in Studio`}>
-            <button
-              type="button"
-              onClick={() => {
-                if (!isStudioOpen) onToggleStudio();
-                setActiveRightTab('diff');
-              }}
-              className={cn(
-                'inline-flex items-center gap-1 text-xs font-mono px-2 py-1 rounded-md transition-colors cursor-pointer shrink-0 border',
-                activeRightTab === 'diff' && isStudioOpen
-                  ? 'bg-primary/15 text-primary border-primary/30 font-semibold'
-                  : 'bg-surface2 hover:bg-surface3 text-foreground-muted hover:text-foreground border-border/60'
-              )}
-            >
-              <FileDiff className="size-3 text-primary" />
-              <span className="text-2xs font-semibold">Diff ({gitStatus.files.length})</span>
-            </button>
-          </Hint>
-        )}
         <span className="h-4 w-px bg-border/60 shrink-0 mx-0.5" aria-hidden />
 
-        {/* Dual Split Screen Toggle (ported from cdesktop SessionGrid) */}
-        {grid && (
-          <Hint label={grid.isSplit ? 'Exit dual split view' : 'Split screen with another session'}>
-            <button
-              type="button"
-              onClick={() => grid.toggleSplit()}
-              className={cn(
-                headerIconButtonClass,
-                'relative cursor-pointer',
-                grid.isSplit && 'bg-surface3 text-foreground border border-border'
-              )}
-            >
-              <Columns2 className="size-4" />
-            </button>
-          </Hint>
-        )}
-
-        {/* Studio Panel Toggle */}
-        <Hint
-          label={
-            isStudioOpen
-              ? 'Close Studio panel'
-              : outputsCount > 0
-              ? `Studio outputs (${outputsCount})`
-              : 'Open Studio panel'
-          }
-        >
+        {/* Studio Panel Toggle (Diff & Terminal) */}
+        <Hint label={isStudioOpen ? 'Close Studio panel' : 'Open Diff & Terminal'}>
           <button
             onClick={onToggleStudio}
             className={cn(
@@ -262,11 +210,6 @@ export function ChannelHeader({
             )}
           >
             <PanelRight className="size-4" />
-            {outputsCount > 0 && !isStudioOpen && (
-              <span className="absolute -top-1 -right-1 min-w-[15px] h-[15px] px-0.5 rounded-full bg-primary text-primary-foreground text-[9px] font-semibold flex items-center justify-center leading-none shadow-xs pointer-events-none">
-                {outputsCount}
-              </span>
-            )}
           </button>
         </Hint>
 

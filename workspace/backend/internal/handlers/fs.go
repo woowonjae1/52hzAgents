@@ -65,28 +65,32 @@ type FSContentResponse struct {
 }
 
 // resolveWorkingDirForFS securely determines the active project working directory.
+// Requires loopback access, valid workspace authentication, and a DB-bound channel working_dir.
 func resolveWorkingDirForFS(c *gin.Context) (string, bool) {
-	// 1. Channel / Session query parameter (most secure: bound in database)
-	if channelRef := strings.TrimSpace(c.Query("channel")); channelRef != "" {
-		var channel models.Channel
-		query := db.DB.Where("id = ? OR name = ?", channelRef, channelRef)
-		if network := strings.TrimSpace(c.Query("network")); network != "" {
-			query = query.Where("workspace_id = ?", network)
-		}
-		if err := query.First(&channel).Error; err == nil && channel.WorkingDir != nil {
-			dir := strings.TrimSpace(*channel.WorkingDir)
-			if dir != "" {
-				if stat, err := os.Stat(dir); err == nil && stat.IsDir() {
-					return dir, true
-				}
-			}
-		}
+	clientIP := c.ClientIP()
+	if clientIP != "127.0.0.1" && clientIP != "::1" && clientIP != "localhost" {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Filesystem access is restricted to localhost loopback calls only"})
+		return "", false
 	}
 
-	// 2. Direct dir query param (validated on filesystem)
-	if dirParam := strings.TrimSpace(c.Query("dir")); dirParam != "" {
-		if stat, err := os.Stat(dirParam); err == nil && stat.IsDir() {
-			return dirParam, true
+	workspace, ok := requestWorkspace(c)
+	if !ok {
+		return "", false
+	}
+
+	channelRef := strings.TrimSpace(c.Query("channel"))
+	if channelRef == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Missing required channel query parameter"})
+		return "", false
+	}
+
+	var channel models.Channel
+	if err := db.DB.Where("workspace_id = ? AND (id = ? OR name = ?)", workspace.ID, channelRef, channelRef).First(&channel).Error; err == nil && channel.WorkingDir != nil {
+		dir := strings.TrimSpace(*channel.WorkingDir)
+		if dir != "" {
+			if stat, err := os.Stat(dir); err == nil && stat.IsDir() {
+				return dir, true
+			}
 		}
 	}
 

@@ -51,24 +51,8 @@ type source struct {
 var sources = []source{
 	{dir: "internal/models", alias: "models"},
 	{dir: "internal/handlers", alias: "handlers", roots: []string{
-		// routing_parallel.go / parallel_run.go: GET /v1/parallel-batch
-		"ParallelBatch",
-		"ParallelWorker",
-		"ScopeConflict",
-		"ParallelRunView",
-		// work_profiles.go: GET/POST/PATCH .../profiles
-		"WorkProfilesResponse",
-		"WorkProfileRequest",
-		// agent_context.go: POST .../agents/:name/context
-		"ReportAgentContextRequest",
 		// agent_turns.go: POST .../agents/:name/turn
 		"ReportAgentTurnRequest",
-		// token_stats.go: GET .../tokens/stats
-		"WorkspaceTokenStatsResponse",
-		"AgentTokenStat",
-		// activity.go: GET .../activity/commits, .../activity/turns
-		"ActivityCommitsResponse",
-		"ActivityTurnsResponse",
 	}},
 }
 

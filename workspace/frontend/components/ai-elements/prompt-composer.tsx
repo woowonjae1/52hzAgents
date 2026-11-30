@@ -43,10 +43,6 @@ import { DEFAULT_AGENT_CATALOG, catalogAsOfflineAgents } from '@/lib/agent-catal
 import { AgentAvatar } from '@/components/agents/agent-avatar';
 import { AgentModelSwitcher } from '@/components/chat/agent-model-switcher';
 import { composerPillClass } from './composer-pill';
-import { OrchestrationControl, ORCHESTRATION_MODES } from '@/components/chat/orchestration-control';
-import { AgentProfileControl } from '@/components/chat/agent-profile-control';
-import { ContextHealthIndicator } from '@/components/chat/context-health-indicator';
-import { CURATED_SKILLS, type CuratedSkill } from '@/lib/curated-skills';
 import { workspaceApi } from '@/lib/api';
 import {
   DropdownMenu,
@@ -552,33 +548,12 @@ export function PromptComposer({
     name: string;
     trigger: string;
     description: string;
-    skill: CuratedSkill | WorkspaceCustomSkill;
+    skill: WorkspaceCustomSkill;
     author?: string;
   };
   type MentionItem = AgentMentionItem | KnowledgeMentionItem | SkillMentionItem;
 
-  const skillList: SkillMentionItem[] = React.useMemo(() => {
-    const list: SkillMentionItem[] = CURATED_SKILLS.map((s) => ({
-      type: 'skill',
-      name: s.trigger.replace(/^\//, ''),
-      trigger: s.trigger,
-      description: s.description,
-      skill: s,
-      author: s.author,
-    }));
-    for (const c of customSkills) {
-      const trig = c.trigger || `/${c.id.replace(/^[/-]+/, '')}`;
-      list.push({
-        type: 'skill',
-        name: trig.replace(/^\//, ''),
-        trigger: trig,
-        description: c.description || c.name,
-        skill: c,
-        author: c.author || 'Custom',
-      });
-    }
-    return list;
-  }, [customSkills]);
+  const skillList: SkillMentionItem[] = React.useMemo(() => [], []);
 
   /*
     `/` offers skills and knowledge docs. `@` offers agents and knowledge docs.
@@ -1311,50 +1286,8 @@ export function PromptComposer({
               </button>
             </Hint>
 
-            {(() => {
-              const canRfc = !disabled && (agents?.length ?? 0) >= 2;
-              const isRfcActive = message.startsWith('/rfc');
-              return (
-                <Hint
-                  label={
-                    !canRfc && (agents?.length ?? 0) < 2
-                      ? 'RFC deliberation requires at least 2 configured agents (1 initiator + 1 challenger)'
-                      : isRfcActive
-                      ? 'Deliberation mode active (click to disable)'
-                      : 'Start RFC deliberation (Cross-agent debate)'
-                  }
-                >
-                  <button
-                    type="button"
-                    disabled={!canRfc && !isRfcActive}
-                    onClick={() => {
-                      if (isRfcActive) {
-                        setMessage(message.replace(/^\/rfc\s*/, ''));
-                      } else if (canRfc) {
-                        setMessage('/rfc ' + message.replace(/^\/rfc\s*/, ''));
-                        textareaRef.current?.focus();
-                      }
-                    }}
-                    className={cn(
-                      pillButton,
-                      'h-7 px-2 gap-1 text-xs transition-colors active:scale-95',
-                      isRfcActive
-                        ? '!bg-brand/15 !text-brand !border-brand/40 font-medium cursor-pointer'
-                        : canRfc
-                        ? 'text-foreground-extra-muted hover:text-foreground cursor-pointer'
-                        : 'opacity-40 text-foreground-extra-muted cursor-not-allowed'
-                    )}
-                    aria-label="Toggle RFC deliberation"
-                  >
-                    <Scale className="size-3.5 shrink-0" />
-                    <span className="text-2xs font-medium">RFC</span>
-                  </button>
-                </Hint>
-              );
-            })()}
-
             <DropdownMenu>
-              <Hint label="Add context & extensions (+)">
+              <Hint label="Add context (+)">
                 <DropdownMenuTrigger asChild>
                   <button
                     type="button"
@@ -1371,7 +1304,7 @@ export function PromptComposer({
               </Hint>
               <DropdownMenuContent align="start" side="top" sideOffset={8} className="w-52 p-1">
                 <DropdownMenuLabel className="px-2 py-1 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                  Add Context
+                  Context
                 </DropdownMenuLabel>
 
                 {/* Folder */}
@@ -1420,44 +1353,6 @@ export function PromptComposer({
                     )}
                   </DropdownMenuSubContent>
                 </DropdownMenuSub>
-
-                {/* Collaboration Mode */}
-                {session && onOrchestrationChange && (
-                  <DropdownMenuSub>
-                    <DropdownMenuSubTrigger className="cursor-pointer gap-2.5 py-1.5 text-xs font-medium">
-                      <Waypoints className="size-4 text-muted-foreground shrink-0" />
-                      <span>Collaboration</span>
-                      <span className="ms-auto me-1 text-[10px] text-muted-foreground capitalize font-mono">
-                        {session.orchestrationMode ?? 'dynamic'}
-                      </span>
-                    </DropdownMenuSubTrigger>
-                    <DropdownMenuSubContent className="w-52 p-1">
-                      <DropdownMenuLabel className="px-2 py-1 text-[11px] font-semibold text-muted-foreground">
-                        Orchestration Mode
-                      </DropdownMenuLabel>
-                      {ORCHESTRATION_MODES.map((m) => {
-                        const isCur = (session.orchestrationMode ?? 'dynamic') === m.value;
-                        const ModeIcon = m.icon;
-                        return (
-                          <DropdownMenuItem
-                            key={m.value}
-                            onClick={() => onOrchestrationChange({ mode: m.value })}
-                            className="cursor-pointer gap-2 py-1.5 text-xs"
-                          >
-                            <ModeIcon className="size-3.5 text-muted-foreground shrink-0" />
-                            <div className="min-w-0 flex-1">
-                              <div className="font-medium text-foreground">{m.label}</div>
-                              <div className="text-[10px] text-muted-foreground leading-tight truncate">
-                                {m.description}
-                              </div>
-                            </div>
-                            {isCur && <Check className="ms-auto size-3.5 text-primary shrink-0" />}
-                          </DropdownMenuItem>
-                        );
-                      })}
-                    </DropdownMenuSubContent>
-                  </DropdownMenuSub>
-                )}
 
                 {/* Work Mode */}
                 {session && (
@@ -1518,18 +1413,6 @@ export function PromptComposer({
                   <AtSign className="size-4 text-muted-foreground shrink-0" />
                   <span>Mention Agent (@)</span>
                 </DropdownMenuItem>
-
-                {/* Skills & Commands */}
-                <DropdownMenuItem
-                  onClick={() => {
-                    textareaRef.current?.focus();
-                    insertTextAtCursor('/');
-                  }}
-                  className="cursor-pointer gap-2.5 py-1.5 text-xs font-medium"
-                >
-                  <SquareTerminal className="size-4 text-muted-foreground shrink-0" />
-                  <span>Skills & Commands (/)</span>
-                </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
             <input
@@ -1547,8 +1430,6 @@ export function PromptComposer({
           </div>
 
           <div className="flex min-w-0 items-center gap-2 shrink-0">
-            {session && <ContextHealthIndicator channelName={session.sessionId} />}
-
             {(!isWorking || canSend) && (
               <Magnetic strength={0.2}>
                 <Hint label={sendBlockedReason ? sendBlockedReason : isWorking ? 'Queue message (Enter)' : 'Send message (Enter)'}>

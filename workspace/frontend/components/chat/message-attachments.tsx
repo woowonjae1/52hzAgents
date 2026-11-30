@@ -3,9 +3,7 @@
 import { memo, useState, useCallback, useMemo } from 'react';
 import { Eye, FileIcon, Download, X } from 'lucide-react';
 import { Hint } from '@/components/ui/hint';
-import { useLayout } from '@/components/layout/layout-context';
 import { useWorkspace } from '@/lib/workspace-context';
-import { useArtifacts } from '@/lib/artifacts-context';
 import { downloadUrl } from '@/lib/download';
 import { workspaceApi } from '@/lib/api';
 
@@ -25,16 +23,14 @@ export function isPreviewable(contentType: string, filename: string): boolean {
 }
 
 export const MessageAttachments = memo(function MessageAttachments({ items }: { items: Attachment[] }) {
-  const { setActiveRightTab } = useLayout();
   const { setSelectedFileId } = useWorkspace();
-  const { openOutput } = useArtifacts();
   const [lightboxImage, setLightboxImage] = useState<{ url: string; filename: string } | null>(null);
 
   const openPreview = useCallback((fileId: string) => {
     setSelectedFileId(fileId);
-    openOutput({ kind: 'file' });
-    setActiveRightTab('canvas');
-  }, [setSelectedFileId, openOutput, setActiveRightTab]);
+    const url = workspaceApi.getFileUrl(fileId);
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }, [setSelectedFileId]);
 
   const handleDownload = useCallback((url: string, filename: string) => {
     downloadUrl(url, filename);

@@ -4,7 +4,6 @@ import * as React from 'react';
 import { toast } from '@/lib/toast';
 import { getBridge, syncDesktopAttributes, WINDOW_CONTROLS_INSET } from '@/lib/desktop';
 import { useLayout, type ViewMode } from './layout-context';
-import { useArtifacts } from '@/lib/artifacts-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { useTheme } from 'next-themes';
 import { SHORTCUTS_EVENT } from './global-shortcuts';
@@ -69,13 +68,7 @@ function drawBadge(count: number): string | null {
 const GO_TARGETS: Record<string, ViewMode> = {
   home: 'home',
   threads: 'threads',
-  tasks: 'tasks',
-  mission: 'mission',
-  files: 'files',
-  knowledge: 'knowledge',
-  skills: 'skills',
-  routines: 'routines',
-  inbox: 'inbox',
+  settings: 'settings',
 };
 
 export function DesktopIntegration() {
@@ -87,12 +80,8 @@ export function DesktopIntegration() {
     activeRightTab,
     setActiveRightTab,
   } = useLayout();
-  const { isCanvasOpen, closeCanvas } = useArtifacts();
   const { unreadNotificationCount } = useWorkspace();
 
-  // Read through a ref so the IPC subscription is installed once rather than
-  // torn down and re-added every time the shell re-renders — a resubscribe
-  // between a menu click and its delivery drops the command.
   const handlers = React.useRef({
     setViewMode,
     openSettings,
@@ -100,8 +89,6 @@ export function DesktopIntegration() {
     sidebarToggle,
     activeRightTab,
     setActiveRightTab,
-    isCanvasOpen,
-    closeCanvas,
   });
   handlers.current = {
     setViewMode,
@@ -110,8 +97,6 @@ export function DesktopIntegration() {
     sidebarToggle,
     activeRightTab,
     setActiveRightTab,
-    isCanvasOpen,
-    closeCanvas,
   };
 
   const { resolvedTheme } = useTheme();
@@ -194,11 +179,10 @@ export function DesktopIntegration() {
           h.sidebarToggle();
           return;
         case 'toggle-studio':
-          if (h.activeRightTab !== null || h.isCanvasOpen) {
+          if (h.activeRightTab !== null) {
             h.setActiveRightTab(null);
-            h.closeCanvas();
           } else {
-            h.setActiveRightTab('preview');
+            h.setActiveRightTab('diff');
           }
           return;
         case 'shortcuts':

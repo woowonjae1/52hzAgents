@@ -51,18 +51,12 @@ import { AgentAvatar } from '@/components/agents/agent-avatar';
 import { SignalMark } from '@/components/brand/signal-mark';
 import { useMarkColor } from '@/hooks/use-mark-color';
 import { MARK_COLOR_PRESETS, DEFAULT_MARK_COLOR } from '@/lib/mark-color-store';
-import { RouterProviderSettings } from './router-provider-settings';
-import { WorkProfilesSettings } from './work-profiles-settings';
-import { SavedWorkflowsSettings } from './saved-workflows-settings';
 import { ConnectAgentView } from '@/components/connect/connect-agent-view';
-import { conversationFilename, downloadTextFile, messagesToMarkdown } from '@/lib/export-markdown';
-import { eventToMessage } from '@/lib/types';
-import type { RightPanelTab } from '@/components/layout/layout-context';
 
 export function SettingsView() {
   const { workspace, token, refreshWorkspace, agents, currentSessionId, setSessionMaster, addParticipant, removeParticipant, sessions } = useWorkspace();
   const currentSession = sessions.find((s) => s.sessionId === currentSessionId);
-  const { setViewMode, canGoBack, goBack, settingsTab, setSettingsTab, activeRightTab, setActiveRightTab, splitBrowser, setSplitBrowser, setSelectedAgentName } = useLayout();
+  const { setViewMode, canGoBack, goBack, settingsTab, setSettingsTab, setSelectedAgentName } = useLayout();
   const [name, setName] = useState(workspace?.name || '52hz');
   const [nameSaveState, setNameSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
 
@@ -111,8 +105,6 @@ export function SettingsView() {
   const SETTINGS_NAV_ITEMS: { id: SettingsTab; label: string; icon: typeof Settings }[] = [
     { id: 'general', label: 'General & Desktop', icon: Settings },
     { id: 'agents', label: 'Manage Agents', icon: Users },
-    { id: 'panels', label: 'Panels & Display', icon: PanelRight },
-    { id: 'export', label: 'Export & Share', icon: Download },
   ];
 
   useEffect(() => {
@@ -147,71 +139,6 @@ export function SettingsView() {
       toast.error('Could not update autostart');
     }
   };
-
-  // Export current session as markdown
-  const handleExportCurrentMarkdown = async () => {
-    const sessionId = currentSessionId || (sessions[0]?.sessionId);
-    if (!sessionId || exporting) {
-      toast.error('No conversation to export');
-      return;
-    }
-    setExporting(true);
-    try {
-      const res = await workspaceApi.loadMessageHistory(sessionId, { limit: 1000 });
-      const msgs = res.events.map(eventToMessage).filter((m) => m.sessionId === sessionId);
-      const title = currentSession?.title || sessionId;
-      const md = messagesToMarkdown(msgs.reverse(), {
-        title,
-        channelName: sessionId,
-        participants: currentSession?.participants,
-      });
-      downloadTextFile(conversationFilename(title), md);
-      toast.success(`Exported ${msgs.length} messages as Markdown`);
-    } catch (err) {
-      toast.error('Export failed: ' + (err instanceof Error ? err.message : String(err)));
-    } finally {
-      setExporting(false);
-    }
-  };
-
-  const { isCopied: shareCopied, copyToClipboard: copyShare } = useCopyToClipboard();
-  const workspaceShareUrl = typeof window !== 'undefined' && workspace
-    ? `${window.location.origin}/${workspace.workspaceId || 'default'}`
-    : '';
-
-  const PANELS_LIST: { id: RightPanelTab; name: string; icon: typeof Globe; desc: string }[] = [
-    /*
-      "Browser Sandbox Preview" is gone from this list. It was described as a
-      live view of the headless browser the agents drive, but its tab rendered
-      the same <LocalPreview /> as the entry below — the dev-server viewer. Two
-      entries promising two features, one component. The agents' browser is the
-      Browser view in the sidebar, not a Studio tab.
-    */
-    {
-      id: 'preview',
-      name: 'Local Dev Server Preview',
-      icon: MonitorPlay,
-      desc: 'Connects straight to a dev server on this machine, any localhost port, with hot reload and viewport switching. The desktop app adds DevTools and console-error capture.',
-    },
-    {
-      id: 'file',
-      name: 'File Artifacts & Preview',
-      icon: FileText,
-      desc: 'Browse and download the project code and Markdown the agents write.',
-    },
-    {
-      id: 'diff',
-      name: 'Code Diff Inspector',
-      icon: FileDiff,
-      desc: 'Review git modifications, additions, and deletions with unified diff viewer and instant file switcher.',
-    },
-    {
-      id: 'knowledge',
-      name: 'Knowledge Base',
-      icon: BookOpen,
-      desc: 'Workspace documentation, technical guides, standards, and citations side-by-side with your conversations.',
-    },
-  ];
 
   return (
     <div className="flex flex-col h-full bg-surface0 text-foreground overflow-hidden">
@@ -525,12 +452,6 @@ export function SettingsView() {
           {/* Tab 2: Manage Agents & Runtimes */}
           {settingsTab === 'agents' && (
             <div className="max-w-4xl w-full mx-auto px-8 py-8 space-y-6 animate-[fadeIn_0.15s_ease-out]">
-              {/* How agents get chosen belongs beside who the agents are. */}
-              {!showConnectAgent && <RouterProviderSettings />}
-              {/* Who delegated work goes to, and how: agents pick from these. */}
-              {!showConnectAgent && <WorkProfilesSettings />}
-              {/* Reusable multi-agent relay pipelines */}
-              {!showConnectAgent && <SavedWorkflowsSettings />}
               {showConnectAgent ? (
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
@@ -702,193 +623,6 @@ export function SettingsView() {
                   </div>
                 </>
               )}
-            </div>
-          )}
-
-          {/* Tab 3: Panels & Display Configuration */}
-          {settingsTab === 'panels' && (
-            <div className="max-w-4xl w-full mx-auto px-8 py-8 space-y-6 animate-[fadeIn_0.15s_ease-out]">
-              <div className="p-6 rounded-2xl bg-surface1 border border-border/60 shadow-sm space-y-2">
-                <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
-                  <PanelRight className="size-5 text-primary" />
-                  Side panels
-                </h2>
-                <p className="text-xs text-foreground-muted leading-relaxed">
-                  Panels that open beside the thread: browser, file artifacts, task board, agent topology, and terminal logs.
-                </p>
-              </div>
-
-              {/* Split Browser Toggle */}
-              <div className="p-5 rounded-2xl bg-surface1 border border-border/60 flex items-center justify-between gap-4">
-                <div className="min-w-0">
-                  <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
-                    <Globe className="size-4 text-primary" />
-                    Split browser
-                  </h3>
-                  <p className="text-xs text-foreground-muted mt-0.5">
-                    Show the browser side by side with the thread — for web work, debugging automation, and watching a run.
-                  </p>
-                </div>
-                <Switch
-                  checked={splitBrowser}
-                  onCheckedChange={(next) => {
-                    setSplitBrowser(next);
-                    toast.success(next ? 'Split browser on' : 'Split browser off');
-                  }}
-                  aria-label="Split browser"
-                  className="shrink-0"
-                />
-              </div>
-
-              {/* Side Panels List */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {PANELS_LIST.map((panel) => {
-                  const Icon = panel.icon;
-                  const isActive = activeRightTab === panel.id;
-
-                  return (
-                    <div
-                      key={panel.id}
-                      className={cn(
-                        'p-5 rounded-2xl border ui-transition flex flex-col justify-between space-y-4 shadow-xs',
-                        isActive
-                          ? 'bg-surface2/60 border-primary/40 ring-1 ring-primary/20'
-                          : 'bg-surface1 border-border/60 hover:border-border'
-                      )}
-                    >
-                      {/*
-                        One control, one statement of state. The card used to
-                        say it three times — an Open/Closed pill top-right, a
-                        static "Side panel" caption (true of all seven, so it
-                        distinguished nothing), and the button — across seven
-                        cards. The button alone carries it: "Close" can only
-                        mean it is open, and the card's own selected fill, ring
-                        and filled icon tile say so again visually. Dropping the
-                        footer takes its `border-t` with it, which was drawing a
-                        line beside padding that already did the separating.
-                      */}
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className={cn(
-                            'size-9 rounded-xl flex items-center justify-center shrink-0 transition-colors',
-                            isActive ? 'bg-primary text-primary-foreground' : 'bg-surface2 text-foreground-muted'
-                          )}>
-                            <Icon className="size-4.5" />
-                          </div>
-                          <h4 className="text-sm font-semibold text-foreground">{panel.name}</h4>
-                        </div>
-
-                        <Button
-                          variant={isActive ? 'primary' : 'outline'}
-                          size="sm"
-                          onClick={() => {
-                            setActiveRightTab(isActive ? null : panel.id);
-                            toast.success(isActive ? `${panel.name} closed` : `${panel.name} opened`);
-                          }}
-                          className="h-7.5 px-3 text-xs shrink-0"
-                        >
-                          {isActive ? 'Close' : 'Open'}
-                        </Button>
-                      </div>
-
-                      <p className="text-xs text-foreground-muted leading-relaxed">
-                        {panel.desc}
-                      </p>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* Tab 4: Export & Share */}
-          {settingsTab === 'export' && (
-            <div className="max-w-4xl w-full mx-auto px-8 py-8 space-y-6 animate-[fadeIn_0.15s_ease-out]">
-              <div className="p-6 rounded-2xl bg-surface1 border border-border/60 shadow-sm space-y-2">
-                <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
-                  <Download className="size-5 text-primary" />
-                  Export & share
-                </h2>
-                <p className="text-xs text-foreground-muted leading-relaxed">
-                  Export the thread — discussion, code, and results — as Markdown, or create a read-only share link.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* Export Markdown */}
-                <div className="p-5 rounded-2xl bg-surface1 border border-border/60 space-y-4 flex flex-col justify-between">
-                  <div className="space-y-2">
-                    <div className="size-10 rounded-xl bg-surface2 text-foreground-muted flex items-center justify-center">
-                      <FileText className="size-5" />
-                    </div>
-                    <h3 className="text-sm font-semibold text-foreground">Export this thread as Markdown</h3>
-                    <p className="text-xs text-foreground-muted leading-relaxed">
-                      Saves the history, the agents’ reasoning, and every code block into one `.md` file, ready for Notion or Obsidian.
-                    </p>
-                  </div>
-
-                  <Button
-                    onClick={handleExportCurrentMarkdown}
-                    disabled={exporting}
-                    className="w-full bg-primary text-primary-foreground text-xs h-9 flex items-center justify-center gap-2 shadow-xs"
-                  >
-                    {exporting ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
-                    <span>{exporting ? 'Exporting…' : 'Export Markdown (.md)'}</span>
-                  </Button>
-                </div>
-
-                {/* Public Share Link */}
-                <div className="p-5 rounded-2xl bg-surface1 border border-border/60 space-y-4 flex flex-col justify-between">
-                  <div className="space-y-2">
-                    <div className="size-10 rounded-xl bg-surface2 text-foreground-muted flex items-center justify-center">
-                      <Share2 className="size-5" />
-                    </div>
-                    <h3 className="text-sm font-semibold text-foreground">Read-only share link</h3>
-                    <p className="text-xs text-foreground-muted leading-relaxed">
-                      Creates a link that shows this workspace’s live threads and artifacts without a login. Read-only.
-                    </p>
-                  </div>
-
-                  {/*
-                    `workspaceShareUrl` is '' until the workspace loads (and
-                    stays '' if it never does). The field then rendered as an
-                    empty box beside a live Copy button that put nothing on the
-                    clipboard and still said "Share link copied" — a success
-                    message for a no-op. Both the field and the button now wait
-                    for a real URL.
-                  */}
-                  <div className="space-y-2">
-                    <div className="flex items-center gap-2">
-                      <Input
-                        readOnly
-                        aria-label="Read-only share link"
-                        value={workspaceShareUrl}
-                        placeholder="Link appears once the workspace loads"
-                        className="bg-surface0 border-border/60 font-mono text-xs text-foreground-muted h-9 select-all"
-                      />
-                      {/* Static label: `disabled:pointer-events-none` on Button
-                          means a hover hint can never fire while disabled, so
-                          the "why" lives in the field's placeholder, which is
-                          on screen rather than behind a hover. */}
-                      <Hint label="Copy share link">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          disabled={!workspaceShareUrl}
-                          aria-label="Copy share link"
-                          onClick={() => {
-                            copyShare(workspaceShareUrl);
-                            toast.success('Share link copied');
-                          }}
-                          className="h-9 px-3 shrink-0"
-                        >
-                          {shareCopied ? <Check className="size-3.5 text-status-success" /> : <Copy className="size-3.5" />}
-                        </Button>
-                      </Hint>
-                    </div>
-                  </div>
-                </div>
-              </div>
             </div>
           )}
         </div>

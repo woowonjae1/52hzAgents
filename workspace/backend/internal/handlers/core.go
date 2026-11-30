@@ -178,7 +178,7 @@ func NetworkProfile(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"id": workspace.ID, "slug": workspace.Slug, "name": workspace.Name,
 		"status": workspace.Status, "access": gin.H{"policy": "workspace_token", "min_verification": 0},
-		"capabilities": []string{"events", "files", "todos", "timers", "routines", "notifications"}, "agents_online": online,
+		"capabilities": []string{"events", "files"}, "agents_online": online,
 	})
 }
 
@@ -335,14 +335,25 @@ func ListEvents(c *gin.Context) {
 		targetJSON, _ := json.Marshal(map[string][]string{"target_agents": {targetAgent}})
 		query.Where("(metadata::jsonb @> ?::jsonb OR (source LIKE 'human:%' AND NOT (metadata::jsonb ? 'target_agents')))", string(targetJSON)).Order(order).Limit(limit + 1).Find(&records)
 	} else {
-		// Keep filtering on the server so connectors do not repeatedly download
-		// every other agent's traffic. JSON decoding here remains portable across
-		// SQLite development and PostgreSQL production.
+		// Pre-filter in SQLite before exact JSON verification in Go so high-volume
+		// channels do not hydrate and unmarshal thousands of unrelated events per poll.
+		candidateLimit := limit * 4
+		if candidateLimit < 500 {
+			candidateLimit = 500
+		}
+		quotedTarget, _ := json.Marshal(targetAgent)
+		likePattern := "%" + string(quotedTarget) + "%"
 		var candidates []models.EventRecord
-		query.Order(order).Limit(5000).Find(&candidates)
+		query.Where(
+			"(CAST(metadata AS TEXT) LIKE ? OR (source LIKE 'human:%' AND (metadata IS NULL OR CAST(metadata AS TEXT) NOT LIKE '%\"target_agents\"%')))",
+			likePattern,
+		).Order(order).Limit(candidateLimit).Find(&candidates)
 		for _, record := range candidates {
 			if eventTargetsAgent(record, targetAgent) {
 				records = append(records, record)
+				if len(records) > limit {
+					break
+				}
 			}
 		}
 	}
@@ -478,18 +489,15 @@ func materializeEventTx(tx *gorm.DB, workspaceID string, req *SendEventRequest, 
 				}
 			}
 
-			silenceReviewThreadAgent(&channel, req)
 			targets, routed, err := routeMessage(tx, workspaceID, &channel, req)
 			if err != nil {
 				return err
 			}
 			if routed {
 				req.Metadata["target_agents"] = targets
-				if !strings.HasPrefix(channel.Name, "routines:") {
-					for _, target := range targets {
-						if target != noResponseAgent {
-							tx.FirstOrCreate(&models.ChannelMember{ChannelID: channel.ID, AgentName: target})
-						}
+				for _, target := range targets {
+					if target != noResponseAgent {
+						tx.FirstOrCreate(&models.ChannelMember{ChannelID: channel.ID, AgentName: target})
 					}
 				}
 			}

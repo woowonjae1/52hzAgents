@@ -61,51 +61,19 @@ func InitDB() {
 		&models.WorkspaceMember{},
 		&models.Channel{},
 		&models.ChannelMember{},
-		&models.ChannelPipeline{},
-		&models.ChannelHumanMember{},
-		&models.Invitation{},
-		&models.WorkspaceCollaborator{},
-		&models.KnowledgeEntry{},
 		&models.FileRecord{},
-		&models.BrowserTab{},
-		&models.BrowserContext{},
-		&models.BrowserUsage{},
-		&models.DeviceToken{},
-		&models.TodoRecord{},
-		&models.TimerRecord{},
-		&models.RoutineRecord{},
-		&models.RoutineRunRecord{},
-		&models.NotificationRecord{},
 		&models.AgentRuntimeRecord{},
 		&models.AgentUsageRecord{},
-		&models.AgentContextRecord{},
 		&models.AgentTurnState{},
-		&models.ParallelBatchRecord{},
-		&models.ParallelLaneRecord{},
-		&models.WorkProfile{},
-		&models.SavedWorkflow{},
 		&models.AgentLogRecord{},
 		&models.AgentApprovalRecord{},
-		&models.AuditRecord{},
 		&models.CloudAgentConfig{},
-		&models.RouterConfig{},
-		&models.ShareSnapshot{},
 		&models.Agent{},
 		&models.AgentTurnChange{},
-		&models.CouncilSession{},
-		&models.SpeechActRecord{},
 	)
 	if err != nil {
 		log.Fatalf("Failed to auto-migrate database: %v", err)
 	}
-
-	// Ensure todos table has latest columns across all sqlite versions
-	DB.Exec("ALTER TABLE todos ADD COLUMN priority TEXT DEFAULT 'none'")
-	DB.Exec("ALTER TABLE todos ADD COLUMN routine_id TEXT")
-	DB.Exec("ALTER TABLE todos ADD COLUMN run_id TEXT")
-	DB.Exec("ALTER TABLE todos ADD COLUMN due_date DATETIME")
-	DB.Exec("ALTER TABLE todos ADD COLUMN completed_at DATETIME")
-	DB.Exec("ALTER TABLE todos ADD COLUMN error TEXT")
 
 	// Ensure agent_usages table has latest token and window columns across all sqlite versions
 	DB.Exec("ALTER TABLE agent_usages ADD COLUMN total_prompt_tokens BIGINT NOT NULL DEFAULT 0")

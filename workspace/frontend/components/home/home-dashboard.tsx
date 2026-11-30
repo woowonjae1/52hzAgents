@@ -31,7 +31,7 @@ import {
   rememberWorkingDir,
   browseForFolder,
 } from '@/components/chat/project-folder-picker';
-import { ORCHESTRATION_MODES, type OrchestrationMode } from '@/components/chat/orchestration-control';
+import type { OrchestrationMode } from '@/components/ai-elements/prompt-composer';
 import { useLayout } from '@/components/layout/layout-context';
 import { ActivityTimeline } from '@/components/mission/activity-timeline';
 import { useActivityFeed } from '@/components/mission/use-activity-feed';
@@ -131,7 +131,7 @@ function sessionTime(s: WorkspaceSession): number {
 
 export function HomeDashboard() {
   const { agents, sessions, workingAgentNames, createSession, setCurrentSessionId } = useWorkspace();
-  const { setViewMode, setTasksTab, isSidebarOpen, isMobile, openMobileDetail } = useLayout();
+  const { setViewMode, isSidebarOpen, isMobile, openMobileDetail } = useLayout();
   const { rows: turnRows } = useAgentTurns();
   const feed = useActivityFeed(sessions, 10_000);
 
@@ -267,10 +267,6 @@ export function HomeDashboard() {
     },
     [setCurrentSessionId, setViewMode, isMobile, openMobileDetail],
   );
-  const openAutomations = React.useCallback(() => {
-    setTasksTab('runs');
-    setViewMode('tasks');
-  }, [setTasksTab, setViewMode]);
 
   // ── Start ──
   const effectiveParticipants = React.useMemo(() => {
@@ -345,17 +341,8 @@ export function HomeDashboard() {
 
   // ── Derived display ──
   const shownAgents = tab === 'online' ? onlineAgents : tab === 'workspace' ? agents : allAvailableAgents;
-  const modeInfo = ORCHESTRATION_MODES.find((m) => m.value === mode)!;
   const profileInfo = getProfile(profile);
-  // Only meaningful for Parallel in a folder; elsewhere the folder chip says it all.
-  const isolation =
-    mode !== 'parallel' || !dir
-      ? null
-      : isRepo === true
-        ? 'Own worktree per agent'
-        : isRepo === false
-          ? 'Shared folder (not a git repo)'
-          : 'Own worktree if a git repo';
+  const isolation = null;
 
   const headerCounts = [
     `${counts.online} of ${counts.total} ${counts.total === 1 ? 'agent' : 'agents'} online`,
@@ -637,42 +624,6 @@ export function HomeDashboard() {
                           </DropdownMenuSubContent>
                         </DropdownMenuSub>
 
-                        {/* Collaboration Mode */}
-                        <DropdownMenuSub>
-                          <DropdownMenuSubTrigger className="cursor-pointer gap-2.5 py-1.5 text-xs font-medium">
-                            <Waypoints className="size-4 text-muted-foreground shrink-0" />
-                            <span>Collaboration</span>
-                            <span className="ms-auto me-1 text-[10px] text-muted-foreground capitalize font-mono">
-                              {modeInfo.label}
-                            </span>
-                          </DropdownMenuSubTrigger>
-                          <DropdownMenuSubContent className="w-52 p-1">
-                            <DropdownMenuLabel className="px-2 py-1 text-[11px] font-semibold text-muted-foreground">
-                              Orchestration Mode
-                            </DropdownMenuLabel>
-                            {ORCHESTRATION_MODES.map((m) => {
-                              const isCur = mode === m.value;
-                              const ModeIcon = m.icon;
-                              return (
-                                <DropdownMenuItem
-                                  key={m.value}
-                                  onClick={() => setMode(m.value)}
-                                  className="cursor-pointer gap-2 py-1.5 text-xs"
-                                >
-                                  <ModeIcon className="size-3.5 text-muted-foreground shrink-0" />
-                                  <div className="min-w-0 flex-1">
-                                    <div className="font-medium text-foreground">{m.label}</div>
-                                    <div className="text-[10px] text-muted-foreground leading-tight truncate">
-                                      {m.description}
-                                    </div>
-                                  </div>
-                                  {isCur && <Check className="ms-auto size-3.5 text-primary shrink-0" />}
-                                </DropdownMenuItem>
-                              );
-                            })}
-                          </DropdownMenuSubContent>
-                        </DropdownMenuSub>
-
                         {/* Work Mode */}
                         <DropdownMenuSub>
                           <DropdownMenuSubTrigger className="cursor-pointer gap-2.5 py-1.5 text-xs font-medium">
@@ -796,7 +747,7 @@ export function HomeDashboard() {
 
             {/* ── What is going on: attention and recent sessions ── */}
             <div className="grid min-w-0 grid-cols-1 gap-4 @2xl:grid-cols-2">
-              <NeedsAttentionPanel onOpenThread={openThread} onOpenAutomations={openAutomations} onOpenInbox={() => setViewMode('inbox')} />
+              <NeedsAttentionPanel onOpenThread={openThread} />
               <RecentSessionsPanel onOpenThread={openThread} onNewSession={() => taskRef.current?.focus()} />
             </div>
           </div>

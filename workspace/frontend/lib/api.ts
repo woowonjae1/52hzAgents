@@ -7,8 +7,6 @@ import { KnowledgeApi } from './api/knowledge';
 import { PlanningApi, parseScheduleDays } from './api/planning';
 import { AgentsApi } from './api/agents';
 import { GitApi } from './api/git';
-import { OrchestrationApi } from './api/orchestration';
-import { ActivityApi } from './api/activity';
 
 export { mapCustomSkill, parseScheduleDays, mapFileResponse };
 export type { FSEntry, FSTreeResponse, FSContentResponse };
@@ -36,9 +34,7 @@ export interface WorkspaceApi extends
   KnowledgeApi,
   PlanningApi,
   AgentsApi,
-  GitApi,
-  OrchestrationApi,
-  ActivityApi {}
+  GitApi {}
 
 export class WorkspaceApi extends BaseWorkspaceApi {}
 
@@ -51,8 +47,6 @@ applyMixins(WorkspaceApi, [
   PlanningApi,
   AgentsApi,
   GitApi,
-  OrchestrationApi,
-  ActivityApi,
 ]);
 
 export const workspaceApi = new WorkspaceApi();

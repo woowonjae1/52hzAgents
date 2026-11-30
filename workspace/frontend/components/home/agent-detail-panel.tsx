@@ -23,8 +23,7 @@ import { Switch } from '@/components/ui/switch';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { AgentAvatar } from '@/components/agents/agent-avatar';
-import { ContextRing } from '@/components/chat/context-ring';
-import type { OrchestrationMode } from '@/components/chat/orchestration-control';
+import type { OrchestrationMode } from '@/components/ai-elements/prompt-composer';
 import { getSmartSessionTitle, extractSessionAgents } from '@/components/threads/thread-list';
 import { useLayout } from '@/components/layout/layout-context';
 import { useWorkspace } from '@/lib/workspace-context';
@@ -40,7 +39,6 @@ import {
   parseReportedModels,
   useAgentModels,
 } from '@/lib/agent-model-store';
-import { useAgentContexts, contextPercent, fmtTokens } from '@/lib/use-agent-contexts';
 import { useAgentTurns, summarizeAgentTurns } from '@/lib/use-agent-turns';
 import type { AgentApproval, AgentCatalogEntry, AgentLogEntry, AgentRuntime, AgentUsage, WorkspaceAgent } from '@/lib/types';
 import { FieldLabel, FieldValue, StatusDot } from './home-panel';
@@ -88,6 +86,13 @@ interface Props {
 
 const short = (id: string) => (id.includes('/') ? id.slice(id.indexOf('/') + 1) : id);
 
+function fmtTokens(n: number): string {
+  if (!n || n <= 0) return '0';
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(n % 1_000_000 === 0 ? 0 : 1)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(n >= 100_000 ? 0 : 1)}k`;
+  return String(n);
+}
+
 function heartbeatMs(v: string | number | null | undefined): number {
   if (!v) return 0;
   const ms = typeof v === 'number' ? v : new Date(v).getTime();
@@ -134,7 +139,6 @@ export function AgentDetailPanel({
   const isCloud = agent.agentType?.startsWith('cloud:') ?? false;
   const { sessions, agents, lastMessageBySession, createSession, refreshAgents, token } = useWorkspace();
   const { setViewMode, setSelectedAgentName, isMobile, openMobileDetail } = useLayout();
-  const { rows: contextRows } = useAgentContexts();
   const { rows: turnRows } = useAgentTurns();
   const modelState = useAgentModels();
   const { isCopied, copyToClipboard } = useCopyToClipboard();
@@ -190,31 +194,18 @@ export function AgentDetailPanel({
   );
 
   // Who WORKED in a thread, not who is on the roster -- see
-  // channel-participants-are-roster: @mention, last sender, master, or a
-  // context report from that thread. Same rule the Agents page uses.
+  // channel-participants-are-roster: @mention, last sender, or master.
   const recentThreads = React.useMemo(() => {
-    const ids = new Set(contextRows.filter((r) => r.agentName.toLowerCase() === name.toLowerCase()).map((r) => r.channelName));
     return sessions
       .filter((s) => s.status !== 'archived' && s.status !== 'deleted')
-      .filter(
-        (s) =>
-          ids.has(s.sessionId) ||
-          extractSessionAgents(s, agents, lastMessageBySession[s.sessionId]).some(
-            (a) => a.name.toLowerCase() === name.toLowerCase(),
-          ),
+      .filter((s) =>
+        extractSessionAgents(s, agents, lastMessageBySession[s.sessionId]).some(
+          (a) => a.name.toLowerCase() === name.toLowerCase(),
+        ),
       )
       .sort((a, b) => (b.lastEventAt || 0) - (a.lastEventAt || 0))
       .slice(0, 4);
-  }, [sessions, agents, lastMessageBySession, contextRows, name]);
-
-  const myContexts = React.useMemo(
-    () =>
-      contextRows
-        .filter((r) => r.agentName.toLowerCase() === name.toLowerCase())
-        .sort((a, b) => (new Date(b.updatedAt).getTime() || 0) - (new Date(a.updatedAt).getTime() || 0))
-        .slice(0, 3),
-    [contextRows, name],
-  );
+  }, [sessions, agents, lastMessageBySession, name]);
 
   const lastSeen = heartbeatMs(agent.lastHeartbeatAt);
   const recentlyLost = !online && lastSeen > 0 && Date.now() - lastSeen < 10 * 60 * 1000;
@@ -659,37 +650,6 @@ export function AgentDetailPanel({
         </SubCard>
 
         <SubCard title="Usage">
-          <div>
-            <FieldLabel>Context</FieldLabel>
-            {myContexts.length === 0 ? (
-              <FieldValue className="text-muted-foreground">
-                <ContextRing pct={null} size={14} />
-                Not reported yet
-              </FieldValue>
-            ) : (
-              <ul className="space-y-1">
-                {myContexts.map((c) => {
-                  const pct = contextPercent(c);
-                  return (
-                    <li key={c.channelName}>
-                      <button
-                        type="button"
-                        onClick={() => onOpenThread(c.channelName)}
-                        className="flex h-7 w-full min-w-0 items-center gap-2 rounded-md px-1 text-left text-xs hover:bg-surface2"
-                      >
-                        <ContextRing pct={pct} size={14} />
-                        <span className="shrink-0 tabular-nums text-foreground">
-                          {pct === null ? `${fmtTokens(c.promptTokens)} tokens` : `${pct}% of ${fmtTokens(c.contextWindow)}`}
-                        </span>
-                        <span className="truncate text-foreground-extra-muted">{threadTitle(c.channelName) || c.channelName}</span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-            <Help>Each thread has its own context; a new session starts fresh.</Help>
-          </div>
           {usage && (usage.session_used_percent > 0 || usage.week_used_percent > 0) && (
             <div>
               <FieldLabel>Plan usage</FieldLabel>

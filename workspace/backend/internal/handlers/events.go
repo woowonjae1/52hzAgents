@@ -292,43 +292,23 @@ func SendEvent(c *gin.Context) {
 	}
 	req.runAfterCommit()
 
-	// Check if this event finishes an agent turn and should trigger the next pipeline step
-	if isAgentSource(req.Source) && messageType(req.Payload) == "chat" {
-		// Agents that report turn state are evaluated when the turn ends
-		// (ReportAgentTurn); for the rest the reply is the only end signal.
-		if !agentReportsTurns(workspace.ID, agentNameFromSource(req.Source)) {
-			go CheckAndTriggerNextPipelineStep(workspace.ID, req.Target, req.Source)
-		}
-		CompleteRoutineRunIfApplicable(workspace.ID, req.Target, req.Source)
-	}
-
-	// Track agent token consumption for governance & dashboard
+	// Track agent token consumption
 	if isAgentSource(req.Source) {
 		recordAgentMessageTokenUsage(workspace.ID, req.Source, req.Payload, req.Metadata)
 	}
 
-	// Intercept workspace.agent.control stop to cancel in-flight routine runs and tasks
+	// Intercept workspace.agent.control stop to cancel in-flight turns
 	if req.Type == "workspace.agent.control" {
 		if action, ok := req.Payload["action"].(string); ok && action == "stop" {
-			agentName := agentNameFromSource(req.Target)
-			channelName := ""
 			channelID := ""
 			if ch, ok := req.Payload["channel"].(string); ok {
-				channelName = strings.TrimPrefix(ch, "channel/")
+				channelName := strings.TrimPrefix(ch, "channel/")
 				var chModel models.Channel
 				if err := db.DB.Where("workspace_id = ? AND name = ?", workspace.ID, channelName).First(&chModel).Error; err == nil {
 					channelID = chModel.ID
 				}
 			}
-			StopActiveRoutineRunsAndTasks(workspace.ID, agentName, channelName)
 			CancelChannelTurns(workspace.ID, channelID)
-		}
-	}
-
-	// Intercept explicit /rfc command from human to initiate a council blackboard session
-	if isHumanSource(req.Source) && messageType(req.Payload) == "chat" {
-		if content, ok := req.Payload["content"].(string); ok {
-			InterceptRFCCommand(workspace.ID, req.Target, req.Source, content)
 		}
 	}
 
@@ -662,31 +642,21 @@ func StreamEventsWS(c *gin.Context) {
 		}
 		parsedReq.runAfterCommit()
 
-		if isAgentSource(parsedReq.Source) && messageType(parsedReq.Payload) == "chat" {
-			if !agentReportsTurns(workspace.ID, agentNameFromSource(parsedReq.Source)) {
-				go CheckAndTriggerNextPipelineStep(workspace.ID, parsedReq.Target, parsedReq.Source)
-			}
-			CompleteRoutineRunIfApplicable(workspace.ID, parsedReq.Target, parsedReq.Source)
-		}
-
-		// Track agent token consumption for governance & dashboard
+		// Track agent token consumption
 		if isAgentSource(parsedReq.Source) {
 			recordAgentMessageTokenUsage(workspace.ID, parsedReq.Source, parsedReq.Payload, parsedReq.Metadata)
 		}
 
 		if parsedReq.Type == "workspace.agent.control" {
 			if action, ok := parsedReq.Payload["action"].(string); ok && action == "stop" {
-				agentName := agentNameFromSource(parsedReq.Target)
-				channelName := ""
 				channelID := ""
 				if ch, ok := parsedReq.Payload["channel"].(string); ok {
-					channelName = strings.TrimPrefix(ch, "channel/")
+					channelName := strings.TrimPrefix(ch, "channel/")
 					var chModel models.Channel
 					if err := db.DB.Where("workspace_id = ? AND name = ?", workspace.ID, channelName).First(&chModel).Error; err == nil {
 						channelID = chModel.ID
 					}
 				}
-				StopActiveRoutineRunsAndTasks(workspace.ID, agentName, channelName)
 				CancelChannelTurns(workspace.ID, channelID)
 			}
 		}

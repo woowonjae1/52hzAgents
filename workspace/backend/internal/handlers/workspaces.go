@@ -152,35 +152,24 @@ func GetWorkspace(c *gin.Context) {
 	var channels []models.Channel
 	db.DB.Where("workspace_id = ? AND status != ?", ws.ID, "deleted").Find(&channels)
 
-	// 查询当前工作区注册的 Agent 成员列表。
+	// 查询当前工作区注册的 Agent 成员列表（纯读，在线超时由 mapWorkspaceMembers 与后台 watchdog 统一判定）。
 	var members []models.WorkspaceMember
 	db.DB.Where("workspace_id = ?", ws.ID).Find(&members)
 
-	staleThreshold := time.Now().Add(-45 * time.Second)
-	db.DB.Model(&models.WorkspaceMember{}).
-		Where("workspace_id = ? AND status IN (?) AND (last_heartbeat IS NULL OR last_heartbeat < ?)", ws.ID, []string{"online", "busy", "idle"}, staleThreshold).
-		Update("status", "offline")
-
-	// 查询外部协作人列表。
-	var collaborators []models.WorkspaceCollaborator
-	db.DB.Where("workspace_id = ?", ws.ID).Find(&collaborators)
-
 	// 组装最终结果渲染返回。
 	c.JSON(http.StatusOK, gin.H{
-		"id":                  ws.ID,
-		"workspaceId":         ws.ID,
-		"name":                ws.Name,
-		"slug":                ws.Slug,
-		"status":              ws.Status,
-		"creatorEmail":        ws.CreatorEmail,
-		"settings":            decodeJSONMap(ws.Settings),
-		"browserfabricApiKey": nil,
-		"createdAt":           ws.CreatedAt,
-		"lastActivityAt":      ws.LastActivityAt,
-		"channels":            channels,
-		"members":             members,
-		"agents":              mapWorkspaceMembers(members),
-		"collaborators":       collaborators,
+		"id":             ws.ID,
+		"workspaceId":    ws.ID,
+		"name":           ws.Name,
+		"slug":           ws.Slug,
+		"status":         ws.Status,
+		"creatorEmail":   ws.CreatorEmail,
+		"settings":       decodeJSONMap(ws.Settings),
+		"createdAt":      ws.CreatedAt,
+		"lastActivityAt": ws.LastActivityAt,
+		"channels":       channels,
+		"members":        members,
+		"agents":         mapWorkspaceMembers(members),
 	})
 }
 
@@ -194,12 +183,15 @@ func decodeJSONMap(raw []byte) map[string]interface{} {
 
 func mapWorkspaceMembers(members []models.WorkspaceMember) []gin.H {
 	result := make([]gin.H, 0, len(members))
-	now := time.Now()
+	now := time.Now().UTC()
+	timeout := agentHeartbeatTimeout()
 	for _, member := range members {
 		status := member.Status
 		if status == "online" || status == "busy" || status == "idle" {
-			if member.LastHeartbeat == nil || now.Sub(*member.LastHeartbeat) > 45*time.Second {
-				status = "offline"
+			if !strings.HasPrefix(strings.ToLower(valueOrEmpty(member.AgentType)), "cloud:") {
+				if member.LastHeartbeat == nil || now.Sub(member.LastHeartbeat.UTC()) > timeout {
+					status = "offline"
+				}
 			}
 		}
 		result = append(result, gin.H{

@@ -9,7 +9,7 @@ import { workspaceApi } from '@/lib/api';
 import { EventLine } from '@/components/ai-elements/event-line';
 import { MultiDiffInspector } from '@/components/diff/multi-diff-inspector';
 import { ChatAggregatedDiffEntryRow } from '@/components/chat/chat-entry-container';
-import { useArtifacts } from '@/lib/artifacts-context';
+import { useLayout } from '@/components/layout/layout-context';
 import type { TurnChangesMetadata } from '@/lib/types';
 
 interface TurnChangesCapsuleProps {
@@ -23,7 +23,7 @@ export function TurnChangesCapsule({
   turnChanges,
   className,
 }: TurnChangesCapsuleProps) {
-  const { openOutput } = useArtifacts();
+  const { setActiveRightTab } = useLayout();
   const [rollingBack, setRollingBack] = useState(false);
   const [rolledBack, setRolledBack] = useState(turnChanges?.status === 'rolled_back');
   const [showConfirm, setShowConfirm] = useState(false);
@@ -98,9 +98,7 @@ export function TurnChangesCapsule({
                 <button
                   type="button"
                   onClick={() => {
-                    if (files[0]) {
-                      openOutput({ kind: 'change', path: files[0].path, turnId: turnChanges?.turn_id || '' });
-                    }
+                    setActiveRightTab('diff');
                   }}
                   className="inline-flex shrink-0 items-center gap-1 rounded-base px-1.5 py-0.5 text-3xs text-foreground-extra-muted transition-colors hover:bg-surface2 hover:text-foreground cursor-pointer"
                 >
@@ -157,7 +155,7 @@ export function TurnChangesCapsule({
                 turnId={turnChanges?.turn_id}
                 file={file}
                 onOpenInChanges={() => {
-                  openOutput({ kind: 'change', path: file.path, turnId: turnChanges?.turn_id || '' });
+                  setActiveRightTab('diff');
                 }}
               />
             ))}

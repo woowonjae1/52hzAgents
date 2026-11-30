@@ -8,8 +8,6 @@ import * as React from 'react';
 import { useCallback, useRef, useState, useEffect, useMemo } from 'react';
 import { ChatMessages } from './chat-messages';
 import { ChatInput, type PendingFile, type MentionSegment } from './chat-input';
-import { ComposerHeaderBar, type TurnNavigationItem, type TeamPillMember } from './composer-header-bar';
-import { ThreadStatusBar } from './thread-status-bar';
 import { useWorkspace, isDraftSessionId } from '@/lib/workspace-context';
 import { useMessagePolling } from '@/hooks/use-polling';
 import { loadWorkspaceSnapshots, saveThreadSnapshot, SNAPSHOT_THREADS } from '@/lib/message-snapshot';
@@ -31,12 +29,9 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Download, Filter, ListTree, ListChecks, MessageSquare, MessageSquarePlus, Square, MoreHorizontal, X, Plus, Share2, Crown, AlertTriangle, Sparkles, PanelLeft, PanelRight, Terminal, Check, Code2, Search, Zap, Layers, ArrowRight, Radio, Plug, Settings, Loader2, CheckCircle2, Copy, FolderGit2 } from 'lucide-react';
-import { ShareDialog } from './share-dialog';
 import { ProjectWorkspaceDialog } from '@/components/project/project-workspace-dialog';
 
-import { ParallelBatchPanel } from './parallel-batch-panel';
 import { useLayout } from '@/components/layout/layout-context';
-import { useArtifacts } from '@/lib/artifacts-context';
 import { cn } from '@/lib/utils';
 import { ChannelHeader } from './channel-header';
 import { SidebarExpandButton } from '@/components/layout/sidebar-expand-button';
@@ -56,21 +51,17 @@ import {
   type TranscriptFilterState,
 } from './transcript-filter';
 import { SignalMark } from '@/components/brand/signal-mark';
-import { CreateRoutineDialog } from '@/components/routines/create-routine-dialog';
 import { SEND_FIRST_MESSAGE_EVENT, consumePendingFirstMessage, type FirstMessageRequest } from '@/lib/first-message';
 import { useGitStatus } from '@/lib/use-git-status';
 
 import { AgentModelSwitcher } from './agent-model-switcher';
 import { getSnapshot, currentModelFor } from '@/lib/agent-model-store';
 import { threadAgentMode } from '@/lib/agent-profiles';
-import { PipelineStepper } from './pipeline-stepper';
-import { AgentLanes } from './agent-lanes';
 import { useAgentTurns } from '@/lib/use-agent-turns';
 import { TRANSCRIPT_REVEAL_EVENT } from './chat-messages';
 import { deduplicateAndSortMessages, eventToMessage, stripAddressPrefix } from '@/lib/types';
 import type { WorkspaceMessage } from '@/lib/types';
 import { conversationFilename, downloadTextFile, messagesToMarkdown } from '@/lib/export-markdown';
-import { collectOutputs } from '@/lib/artifacts';
 import { toast } from '@/lib/toast';
 
 import { ChatWelcomeScreen, PROMPT_SUGGESTIONS } from './chat-welcome-screen';
@@ -102,17 +93,12 @@ export function ChatView() {
     console.log('[52hzAgents Monitor] [ChatView] Active session:', currentSessionId, 'at', new Date().toISOString());
   }, [currentSessionId]);
 
-  const [showCreateRoutine, setShowCreateRoutine] = useState(false);
   const [projectWorkspaceOpen, setProjectWorkspaceOpen] = useState(false);
   const {
     isMobile,
     openMobileList,
     viewMode,
     setViewMode,
-    splitBrowser,
-    setSplitBrowser,
-    showBrowserPreview,
-    setShowBrowserPreview,
     activeRightTab,
     setActiveRightTab,
     isSidebarOpen,
@@ -122,21 +108,13 @@ export function ChatView() {
     setSelectedAgentName,
     openSettings,
   } = useLayout();
-  const { isCanvasOpen, closeCanvas } = useArtifacts();
-  const isStudioOpen = (activeRightTab !== null || isCanvasOpen) && !selectedAgentName;
+  const isStudioOpen = activeRightTab !== null && !selectedAgentName;
   const currentSessionIdRef = useRef<string | null>(currentSessionId);
   currentSessionIdRef.current = currentSessionId;
 
-  // The single poll for this session — shared with TracePanel. See
-  // SessionMessagesProvider above.
   const { messages, loading, error: messagesError, forceRefresh, retryInitial, generation, loadOlder, hasOlder, loadingOlder } =
     useSessionMessages();
 
-  const [parallelReviewNeeded, setParallelReviewNeeded] = useState(false);
-
-  // Persisted (not just component state): dismissing this once shouldn't mean
-  // seeing it again on every reload — that's what made it feel like a
-  // permanent nag bar instead of a one-time nudge.
   const [dismissedRoutingWarning, setDismissedRoutingWarningState] = useState(() => {
     if (typeof window === 'undefined') return false;
     try {
@@ -153,7 +131,6 @@ export function ChatView() {
   };
   const { notifyFocus, notifyBlur, notifyTyping } = useComposingSignal(currentSessionId);
   const [showAllSteps, setShowAllSteps] = useState(false);
-  const [shareDialogOpen, setShareDialogOpen] = useState(false);
 
   // Optimistic message state for instant feedback
   const [optimisticMessages, setOptimisticMessages] = useState<WorkspaceMessage[]>([]);
@@ -488,18 +465,6 @@ export function ChatView() {
     return set;
   }, [displayMessages]);
 
-  const collectedOutputs = useMemo(() => {
-    if (!displayMessages || displayMessages.length === 0) {
-      return { documents: [], changedFiles: [] };
-    }
-    return collectOutputs(displayMessages);
-  }, [displayMessages]);
-
-  const outputsCount = useMemo(
-    () => collectedOutputs.documents.length + collectedOutputs.changedFiles.length,
-    [collectedOutputs]
-  );
-
   const answeredDecisionIds = useMemo(() => {
     const ids = new Set<string>();
     for (const m of displayMessages) {
@@ -524,104 +489,9 @@ export function ChatView() {
       if (hasQuestions && !answeredDecisionIds.has(m.messageId)) {
         list.push({ id: m.messageId, type: 'decision', label: 'Decision needed' });
       }
-      const routineId = m.metadata?.routine_proposal?.routine_id;
-      if (routineId) {
-        const listed = (routines || []).find((r) => r.id === routineId);
-        const isPending = listed ? listed.status === 'pending_approval' : !routinesLoaded;
-        if (isPending) {
-          list.push({ id: m.messageId, type: 'routine', label: 'Routine proposal' });
-        }
-      }
-    }
-    if (parallelReviewNeeded) {
-      list.push({ id: 'parallel-batch-panel', type: 'merge', label: 'Parallel merge review' });
     }
     return list;
-  }, [displayMessages, approvalResponses, answeredDecisionIds, routines, routinesLoaded, parallelReviewNeeded]);
-
-  // cdesktop-style ComposerHeaderBar derived props
-  const userMessageTurns = useMemo<TurnNavigationItem[]>(() => {
-    const turns: TurnNavigationItem[] = [];
-    let turnNum = 1;
-    for (const m of displayMessages) {
-      const isHuman =
-        m.senderType === 'human' ||
-        m.senderType === 'user' ||
-        m.senderName === 'User' ||
-        (Boolean(currentUser?.name) && m.senderName === currentUser.name);
-      if (isHuman && m.content.trim()) {
-        turns.push({
-          patchKey: m.messageId,
-          content: m.content.trim().split('\n')[0] || m.content.trim(),
-          turnNumber: turnNum++,
-        });
-      }
-    }
-    return turns;
-  }, [displayMessages, currentUser?.name]);
-
-  const sessionTodoItems = useMemo(() => {
-    if (!currentSessionId) return [];
-    return (todos || [])
-      .filter((t) => t.channelName === currentSessionId)
-      .map((t) => ({ content: t.content, status: t.status }));
-  }, [todos, currentSessionId]);
-
-  const inProgressTodoItem = useMemo(
-    () =>
-      sessionTodoItems.find(
-        (t) => t.status === 'in_progress'
-      ) ?? null,
-    [sessionTodoItems]
-  );
-
-  const teamMembers = useMemo<TeamPillMember[]>(() => {
-    const names =
-      sessionParticipants.length > 0
-        ? sessionParticipants
-        : activeHeaderAgents;
-    const hasPendingApproval = pendingActions.length > 0;
-    return names.map((name, idx) => {
-      const agentObj = agents.find(
-        (a) => a.agentName.toLowerCase() === name.toLowerCase()
-      );
-      const isLead =
-        (currentSession?.master &&
-          currentSession.master.toLowerCase() === name.toLowerCase()) ||
-        (!currentSession?.master && idx === 0);
-      const isRunning = runningAgentsInChannel.has(name.toLowerCase());
-      const status: TeamPillMember['status'] = isRunning
-        ? 'running'
-        : hasPendingApproval && isLead
-          ? 'awaiting_approval'
-          : agentObj?.status === 'offline'
-            ? 'errored'
-            : 'idle';
-      return {
-        agentName: name,
-        agentType: agentObj?.agentType,
-        isLead: Boolean(isLead),
-        status,
-      };
-    });
-  }, [
-    sessionParticipants,
-    activeHeaderAgents,
-    agents,
-    currentSession?.master,
-    runningAgentsInChannel,
-    pendingActions.length,
-  ]);
-
-  const composerFilesChanged = gitStatus?.available
-    ? gitStatus.files.length
-    : collectedOutputs.changedFiles.length;
-  const composerLinesAdded = gitStatus?.available
-    ? gitStatus.additions
-    : undefined;
-  const composerLinesRemoved = gitStatus?.available
-    ? gitStatus.deletions
-    : undefined;
+  }, [displayMessages, approvalResponses, answeredDecisionIds]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1135,7 +1005,6 @@ export function ChatView() {
         gitChannelId={gitChannelId}
         gitStatus={gitStatus}
         refreshGit={refreshGit}
-        outputsCount={outputsCount}
         isStudioOpen={isStudioOpen}
         filterOpen={filterOpen}
         filterActive={filterActive}
@@ -1151,10 +1020,9 @@ export function ChatView() {
         onToggleStudio={() => {
           if (isStudioOpen) {
             setActiveRightTab(null);
-            closeCanvas();
           } else {
             if (selectedAgentName) setSelectedAgentName(null);
-            setActiveRightTab('canvas');
+            setActiveRightTab('diff');
           }
         }}
         onOpenProjectWorkspace={() => setProjectWorkspaceOpen(true)}
@@ -1198,38 +1066,6 @@ export function ChatView() {
           </div>
         );
       })()}
-
-      {/* Pipeline Stepper Widget */}
-      <PipelineStepper channelId={serverSessionId} verificationCmd={currentSession?.verificationCmd} />
-
-      {/*
-        Several agents mid-turn at once: one lane each. Parallel mode is left
-        to ParallelBatchPanel below, whose lanes also carry worktree and diff.
-      */}
-      {(currentSession?.orchestrationMode || '') !== 'parallel' && (
-        <AgentLanes
-          className="mx-3 mb-2"
-          runningTurns={runningTurnsHere}
-          messages={messages}
-          agentTypes={agentTypeByName}
-        />
-      )}
-
-      {/*
-        Parallel batches get their own view because the transcript stops being
-        one. Sits beside the pipeline stepper for the same reason that exists:
-        process that several messages belong to is not readable from the
-        messages themselves.
-      */}
-      {serverSessionId && (
-        <div className="px-3 pb-2" id="parallel-batch-panel">
-          <ParallelBatchPanel
-            channelName={serverSessionId}
-            active={(currentSession?.orchestrationMode || '') === 'parallel'}
-            onReviewStateChange={setParallelReviewNeeded}
-          />
-        </div>
-      )}
 
       {/* Messages */}
       <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
@@ -1283,15 +1119,12 @@ export function ChatView() {
                   key={currentSessionId || 'empty-hero'}
                   onSend={handleSend}
                   agents={agents}
-                  knowledge={knowledge}
                   session={currentSession || undefined}
-                  onOrchestrationChange={(updates) => currentSessionId && setSessionOrchestration(currentSessionId, updates)}
                   onMasterChange={(agentName) => currentSessionId && setSessionMaster(currentSessionId, agentName)}
                   draft={injectedDraft}
                   onDraftChange={handleDraftChange}
                   onFocusChange={(focused) => (focused ? notifyFocus() : notifyBlur())}
                   focusKey={focusKey}
-                  onCreateRoutine={() => setShowCreateRoutine(true)}
                   workingDir={currentSessionWorkingDir}
                   isWorking={!!currentSessionId && (activeSessionIds.has(currentSessionId) || stoppingSessionIds.has(currentSessionId))}
                   stopping={!!currentSessionId && stoppingSessionIds.has(currentSessionId)}
@@ -1517,58 +1350,22 @@ export function ChatView() {
                 </div>
               )}
 
-              {serverSessionId && <ThreadStatusBar channelName={serverSessionId} messages={displayMessages} />}
               <ChatInput
                 key={currentSessionId || 'empty'}
                 onSend={handleSend}
                 agents={agents}
-                knowledge={knowledge}
                 session={currentSession || undefined}
-                onOrchestrationChange={(updates) => currentSessionId && setSessionOrchestration(currentSessionId, updates)}
                 onMasterChange={(agentName) => currentSessionId && setSessionMaster(currentSessionId, agentName)}
                 draft={injectedDraft}
                 onDraftChange={handleDraftChange}
                 onFocusChange={(focused) => focused ? notifyFocus() : notifyBlur()}
                 focusKey={focusKey}
-                onCreateRoutine={() => setShowCreateRoutine(true)}
                 workingDir={currentSessionWorkingDir}
                 isWorking={!!currentSessionId && (activeSessionIds.has(currentSessionId) || stoppingSessionIds.has(currentSessionId))}
                 stopping={!!currentSessionId && stoppingSessionIds.has(currentSessionId)}
                 onStop={() => currentSessionId && stopAllAgents(currentSessionId)}
-                headerBar={
-                  <ComposerHeaderBar
-                    filesChanged={composerFilesChanged}
-                    linesAdded={composerLinesAdded}
-                    linesRemoved={composerLinesRemoved}
-                    onViewCode={() => {
-                      if (selectedAgentName) setSelectedAgentName(null);
-                      setActiveRightTab('diff');
-                    }}
-                    inProgressTodo={inProgressTodoItem}
-                    isRunning={!!currentSessionId && activeSessionIds.has(currentSessionId)}
-                    todos={sessionTodoItems}
-                    userMessageTurns={userMessageTurns}
-                    onScrollToUserMessage={(messageId) => {
-                      window.dispatchEvent(
-                        new CustomEvent(TRANSCRIPT_REVEAL_EVENT, { detail: { messageId } })
-                      );
-                    }}
-                    teamMembers={teamMembers}
-                    availableAgents={agents}
-                    activeAgentName={activeModelAgentName}
-                    onSelectTeamAgent={(agentName) => {
-                      if (currentSessionId) setSessionMaster(currentSessionId, agentName);
-                    }}
-                    onAddTeammate={(agentName) => {
-                      if (currentSessionId) addParticipant(currentSessionId, agentName);
-                    }}
-                    onOpenAgentsHub={() => setViewMode('home')}
-                  />
-                }
                 disabled={!currentUser.name.trim()}
                 disabledReason={!currentUser.name.trim() ? 'Set your username in settings to start chatting' : undefined}
-                // Offline agents block SENDING only: the box stays editable so a
-                // message can be drafted while you bring an agent back.
                 sendBlockedReason={
                   !canChatInCurrentSession
                     ? (hasSpecificParticipants
@@ -1576,32 +1373,10 @@ export function ChatView() {
                         : 'No agents are online in this workspace. Connect one to send.')
                     : undefined
                 }
-                // The offline banner right above already says this.
                 suppressSendBlockedNotice={isMissingParticipant}
               />
             </div>
           </div>
-        )}
-
-        <CreateRoutineDialog
-          open={showCreateRoutine}
-          onOpenChange={setShowCreateRoutine}
-          agents={agents}
-          conversationHistory={(() => {
-            if (!sessionMessages.length) return undefined;
-            const recent = sessionMessages.filter((m) => m.messageType === 'chat').slice(-20);
-            if (!recent.length) return undefined;
-            return recent.map((m) => `${m.senderName}: ${m.content}`).join('\n');
-          })()}
-          onCreateRoutine={createRoutine}
-        />
-
-        {serverSessionId && (
-          <ShareDialog
-            open={shareDialogOpen}
-            onOpenChange={setShareDialogOpen}
-            sessionId={serverSessionId}
-          />
         )}
 
         {currentSessionWorkingDir && (

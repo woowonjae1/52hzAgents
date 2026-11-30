@@ -15,16 +15,8 @@ type Config struct {
 	Host                string
 	Port                int
 	AgentTimeoutSeconds int
-	// PipelineStepTimeoutSeconds bounds how long one pipeline step may run before
-	// the scheduler halts it. Independent of AgentTimeoutSeconds on purpose.
-	PipelineStepTimeoutSeconds int
-	RequestsPerMinute          int
-	CORSOrigins                []string
-	RouterLLMEnabled           bool
-	RouterLLMProvider          string
-	RouterLLMModel             string
-	RouterLLMAPIKey            string
-	RouterLLMBaseURL           string
+	RequestsPerMinute   int
+	CORSOrigins         []string
 }
 
 var GlobalConfig *Config
@@ -66,33 +58,12 @@ func LoadConfig() {
 	timeoutStr := os.Getenv("AGENT_TIMEOUT_SECONDS")
 	timeout := 60
 	if timeoutStr != "" {
-		if t, err := strconv.Atoi(timeoutStr); err == nil {
+		if t, err := strconv.Atoi(timeoutStr); err == nil && t > 0 {
 			timeout = t
 		}
 	}
 
-	// A pipeline step's deadline is a different quantity from agent liveness by
-	// one to two orders of magnitude. AGENT_TIMEOUT_SECONDS answers "has this
-	// agent gone away?", which is a question about seconds; a step's deadline
-	// answers "how long may a coding task legitimately take?", which is a
-	// question about tens of minutes. Deriving the second from the first kills
-	// every real task at the one-minute mark.
-	stepTimeoutStr := os.Getenv("PIPELINE_STEP_TIMEOUT_SECONDS")
-	stepTimeout := 1800
-	if stepTimeoutStr != "" {
-		if t, err := strconv.Atoi(stepTimeoutStr); err == nil && t > 0 {
-			stepTimeout = t
-		}
-	}
-
 	rateLimitStr := os.Getenv("REQUESTS_PER_MINUTE")
-	// Budgeted against real steady-state load, because the limiter keys on client
-	// IP and every agent connector plus every browser tab on a machine shares one.
-	// A browser tab costs ~50 req/min (discovery + the 15s sidebar refresh) and an
-	// idle connector ~45. The old default of 120 could not fit one browser and two
-	// agents, which is why the dev script had to override it with 100000 — a
-	// default nobody can run under is not a safety limit, it is a bug that gets
-	// configured away. 600 still stops a runaway poll loop dead.
 	rateLimit := 600
 	if rateLimitStr != "" {
 		if parsed, err := strconv.Atoi(rateLimitStr); err == nil && parsed > 0 {
@@ -111,46 +82,21 @@ func LoadConfig() {
 		}
 	}
 
-	routerEnabled := parseBoolEnv("ROUTER_LLM_ENABLED", true)
-	routerProvider := strings.ToLower(strings.TrimSpace(os.Getenv("ROUTER_LLM_PROVIDER")))
-	if routerProvider == "" {
-		routerProvider = "anthropic"
-	}
-	routerKey := strings.TrimSpace(os.Getenv("ROUTER_LLM_API_KEY"))
-	if routerKey == "" && routerProvider == "anthropic" {
-		routerKey = strings.TrimSpace(os.Getenv("ANTHROPIC_API_KEY"))
-	}
-
 	GlobalConfig = &Config{
-		DatabaseURL:                dbURL,
-		AuthMode:                   authMode,
-		FileStorageBackend:         storageBackend,
-		FileStoragePath:            storagePath,
-		Host:                       host,
-		Port:                       port,
-		AgentTimeoutSeconds:        timeout,
-		PipelineStepTimeoutSeconds: stepTimeout,
-		RequestsPerMinute:          rateLimit,
-		CORSOrigins:                allowedOrigins,
-		RouterLLMEnabled:           routerEnabled,
-		RouterLLMProvider:          routerProvider,
-		RouterLLMModel:             strings.TrimSpace(os.Getenv("ROUTER_LLM_MODEL")),
-		RouterLLMAPIKey:            routerKey,
-		RouterLLMBaseURL:           strings.TrimRight(strings.TrimSpace(os.Getenv("ROUTER_LLM_BASE_URL")), "/"),
+		DatabaseURL:         dbURL,
+		AuthMode:            authMode,
+		FileStorageBackend:  storageBackend,
+		FileStoragePath:     storagePath,
+		Host:                host,
+		Port:                port,
+		AgentTimeoutSeconds: timeout,
+		RequestsPerMinute:   rateLimit,
+		CORSOrigins:         allowedOrigins,
 	}
-}
-
-func parseBoolEnv(name string, fallback bool) bool {
-	value := strings.TrimSpace(strings.ToLower(os.Getenv(name)))
-	if value == "" {
-		return fallback
-	}
-	return value == "true" || value == "1" || value == "yes"
 }
 
 // IsAllowedOrigin reports whether a browser Origin may use credentialed CORS
-// or establish a WebSocket connection. Requests without Origin are non-browser
-// clients and are authenticated by their workspace token instead.
+// or establish a WebSocket connection.
 func (c *Config) IsAllowedOrigin(origin string) bool {
 	if origin == "" {
 		return true

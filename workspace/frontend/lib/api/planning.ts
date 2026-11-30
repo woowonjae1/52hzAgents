@@ -6,8 +6,28 @@ import type {
   TimerItem,
   TodoItem,
 } from '../types';
-import type { TodoRecord } from '../generated/api-types';
 import { BaseWorkspaceApi } from './base';
+
+interface TodoRecord {
+  id: string;
+  content: string;
+  status: string;
+  priority?: string;
+  assignee?: string;
+  created_by?: string;
+  channel_name?: string;
+  thread_id?: string | null;
+  position?: number;
+  routine_id?: string | null;
+  run_id?: string | null;
+  timer_id?: string | null;
+  error?: string | null;
+  scope?: string | null;
+  due_date?: string | null;
+  completed_at?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
 
 /** The viewer's IANA timezone, falling back to UTC where Intl is unavailable. */
 export function localTimezone(): string {

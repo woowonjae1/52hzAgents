@@ -3,7 +3,6 @@
 import { use, Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { WorkspaceProvider, useWorkspace } from '@/lib/workspace-context';
-import { ArtifactsProvider } from '@/lib/artifacts-context';
 import { LayoutProvider } from '@/components/layout/layout-context';
 import { Wrapper } from '@/components/layout/wrapper';
 import { useOpenAgentsAuth } from '@/lib/openagents-auth-context';
@@ -76,11 +75,9 @@ export function WorkspaceContent({ workspaceId }: { workspaceId: string }) {
     return (
       <WorkspaceProvider workspaceId={workspaceId} token={effectiveInitialToken} bearerToken={idToken || undefined}>
         <IdentityGate>
-          <ArtifactsProvider>
-            <LayoutProvider>
-              <Wrapper />
-            </LayoutProvider>
-          </ArtifactsProvider>
+          <LayoutProvider>
+            <Wrapper />
+          </LayoutProvider>
         </IdentityGate>
       </WorkspaceProvider>
     );

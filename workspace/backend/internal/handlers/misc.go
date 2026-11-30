@@ -1,13 +1,12 @@
 package handlers
 
-// Supplementary endpoints that round out parity with the original service.
+// Supplementary endpoints:
 //
-//	POST /v1/composing                          Typing indicator (ephemeral broadcast)
-//	GET  /v1/events/conversations               Agent-to-agent DM conversation list
-//	POST /v1/heartbeat                          Legacy agent presence ping
-//	POST /v1/remove                             Remove an agent from a network
-//	POST /v1/workspaces/:workspace_id/claim         Claim workspace ownership
-//	POST /v1/workspaces/:workspace_id/rotate-token  Rotate the workspace token
+//	POST /v1/composing                      Typing indicator (ephemeral broadcast)
+//	GET  /v1/events/conversations           Agent-to-agent DM conversation list
+//	POST /v1/remove                         Remove an agent from a network
+//	POST /v1/workspaces/:workspace_id/claim Claim workspace ownership
+//	POST /v1/system/open-path               Open a local path in the OS file manager
 
 import (
 	"encoding/json"
@@ -128,53 +127,11 @@ func ListConversations(c *gin.Context) {
 			"message_count": p.count,
 		})
 	}
-	// Newest-first, then cap.
-	for i := 0; i < len(conversations); i++ {
-		for j := i + 1; j < len(conversations); j++ {
-			ti := conversations[i]["last_message"].(gin.H)["timestamp"].(int64)
-			tj := conversations[j]["last_message"].(gin.H)["timestamp"].(int64)
-			if tj > ti {
-				conversations[i], conversations[j] = conversations[j], conversations[i]
-			}
-		}
-	}
+	// events were queried in timestamp desc order, so `order` is already newest-first.
 	if len(conversations) > limit {
 		conversations = conversations[:limit]
 	}
 	c.JSON(http.StatusOK, gin.H{"conversations": conversations})
-}
-
-type heartbeatRequest struct {
-	Network   string `json:"network" binding:"required"`
-	AgentName string `json:"agent_name" binding:"required"`
-	SessionID string `json:"session_id"`
-}
-
-// HeartbeatAgent handles POST /v1/heartbeat (legacy presence ping).
-func HeartbeatAgent(c *gin.Context) {
-	var req heartbeatRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-	workspace, err := resolveWorkspace(req.Network)
-	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Network not found"})
-		return
-	}
-	var member models.WorkspaceMember
-	if err := db.DB.Where("workspace_id = ? AND agent_name = ?", workspace.ID, req.AgentName).First(&member).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Agent not in network"})
-		return
-	}
-	// A newer join revokes older sessions: reject a stale session's ping.
-	if req.SessionID != "" && member.SessionID != nil && *member.SessionID != "" && *member.SessionID != req.SessionID {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "session_revoked: another client is now running as this agent"})
-		return
-	}
-	now := time.Now()
-	db.DB.Model(&member).Updates(map[string]interface{}{"status": "online", "last_heartbeat": now})
-	c.JSON(http.StatusOK, gin.H{"agent_name": req.AgentName, "status": "online"})
 }
 
 type removeAgentRequest struct {
@@ -245,30 +202,6 @@ func ClaimWorkspace(c *gin.Context) {
 	}
 	// The :workspace_id path param is already bound; GetWorkspace re-reads it.
 	GetWorkspace(c)
-}
-
-// RotateWorkspaceToken handles POST /v1/workspaces/:workspace_id/rotate-token.
-func RotateWorkspaceToken(c *gin.Context) {
-	workspace, ok := workspaceForParam(c)
-	if !ok {
-		return
-	}
-	newToken := "ws_" + strings.ReplaceAll(uuid.NewString(), "-", "")
-	newHash := hashWorkspaceToken(newToken)
-	settings := decodeJSONMap(workspace.Settings)
-	settings["token"] = newToken
-	settingsBytes, _ := json.Marshal(settings)
-	if err := db.DB.Model(workspace).Updates(map[string]interface{}{
-		"password_hash": newHash, "settings": settingsBytes,
-	}).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to rotate token"})
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{
-		"workspace_id": workspace.ID,
-		"token":        newToken,
-		"url":          "/" + workspace.Slug + "?token=" + newToken,
-	})
 }
 
 type openPathReq struct {

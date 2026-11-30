@@ -3,8 +3,6 @@
 import * as React from 'react';
 import { useTheme } from 'next-themes';
 import { useLayout, type ViewMode } from './layout-context';
-import { useArtifacts } from '@/lib/artifacts-context';
-import { useWorkspace } from '@/lib/workspace-context';
 import { ShortcutsDialog } from './shortcuts-dialog';
 import { GOTO_SEQUENCE } from '@/lib/shortcuts';
 import { Kbd } from '@/components/ui/kbd';
@@ -65,13 +63,6 @@ export function GlobalShortcuts() {
     goBack,
     goForward,
   } = useLayout();
-  const { isCanvasOpen, closeCanvas } = useArtifacts();
-  const {
-    browserTabs,
-    selectedBrowserTabId,
-    setSelectedBrowserTabId,
-    closeBrowserTab,
-  } = useWorkspace();
   const { theme, setTheme } = useTheme();
 
   const [helpOpen, setHelpOpen] = React.useState(false);
@@ -80,9 +71,6 @@ export function GlobalShortcuts() {
   const pendingPrefixRef = React.useRef<string | null>(null);
   pendingPrefixRef.current = pendingPrefix;
 
-  // Everything the handler touches, read through a ref so the listener is
-  // installed once instead of torn down and re-added on every state change in
-  // the shell.
   const state = {
     setViewMode,
     openSettings,
@@ -94,18 +82,12 @@ export function GlobalShortcuts() {
     toggleDetailExpanded,
     selectedAgentName,
     setSelectedAgentName,
-    isCanvasOpen,
-    closeCanvas,
     theme,
     setTheme,
     helpOpen,
     viewMode,
     goBack,
     goForward,
-    browserTabs,
-    selectedBrowserTabId,
-    setSelectedBrowserTabId,
-    closeBrowserTab,
   };
   const handlers = React.useRef(state);
   handlers.current = state;
@@ -149,11 +131,10 @@ export function GlobalShortcuts() {
         }
         if (key === '\\' && !e.shiftKey) {
           e.preventDefault();
-          if (h.activeRightTab !== null || h.isCanvasOpen) {
+          if (h.activeRightTab !== null) {
             h.setActiveRightTab(null);
-            h.closeCanvas();
           } else {
-            h.setActiveRightTab('preview');
+            h.setActiveRightTab('diff');
           }
           return;
         }
@@ -243,10 +224,9 @@ export function GlobalShortcuts() {
           h.setSelectedAgentName(null);
           return;
         }
-        if (h.isCanvasOpen || h.activeRightTab !== null) {
+        if (h.activeRightTab !== null) {
           e.preventDefault();
           h.setActiveRightTab(null);
-          h.closeCanvas();
           return;
         }
         if (h.isDetailExpanded) {
@@ -308,7 +288,7 @@ export function GlobalShortcuts() {
         <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 rounded-lg border border-border bg-surface-overlay/95 backdrop-blur-xl px-3 py-1.5 shadow-xl pointer-events-none">
           <Kbd>{pendingPrefix.toUpperCase()}</Kbd>
           <span className="text-2xs text-foreground-muted">
-            go to — t threads · a tasks · m mission · f files · k knowledge · s settings
+            go to — t threads · h agent team · s settings
           </span>
         </div>
       )}

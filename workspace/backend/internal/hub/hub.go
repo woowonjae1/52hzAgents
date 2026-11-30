@@ -79,8 +79,14 @@ func (h *EventHub) Unregister(c *Client) {
 }
 
 // Broadcast 用于向总线发布一条待分发的消息。
+// 队列满时非阻塞丢弃并计数，避免慢消费者或异常阻塞 HTTP 写入协程。
 func (h *EventHub) Broadcast(msg BroadcastMsg) {
-	h.broadcast <- msg
+	select {
+	case h.broadcast <- msg:
+	default:
+		h.dropped.Add(1)
+		log.Printf("Warning: Hub broadcast queue is full, event dropped for workspace=%s channel=%s", msg.WorkspaceID, msg.ChannelName)
+	}
 }
 
 // run 是事件总线的核心生命周期管理循环，持续监听注册、注销及广播事件。

@@ -1,6 +1,5 @@
 import type {
   AgentApproval,
-  AgentContext,
   AgentCatalogEntry,
   AgentLogEntry,
   AgentRuntime,
@@ -11,10 +10,8 @@ import type {
   NetworkDiscovery,
   NetworkProfile,
   WorkspaceAgent,
-  WorkspaceTokenStats,
 } from '../types';
 import { networkAgentToWorkspaceAgent } from '../types';
-import type { AgentContextRecord } from '../generated/api-types';
 import { BaseWorkspaceApi } from './base';
 
 export class AgentsApi extends BaseWorkspaceApi {
@@ -261,32 +258,6 @@ export class AgentsApi extends BaseWorkspaceApi {
   async getAgentUsage(agentName: string): Promise<AgentUsage | null> {
     try {
       return await this.request<AgentUsage>(`/v1/workspaces/${this.workspaceId}/agents/${encodeURIComponent(agentName)}/usage`);
-    } catch {
-      return null;
-    }
-  }
-
-  /** Every (agent, channel) context row, newest first; `channel` narrows it. */
-  async getAgentContexts(channel?: string): Promise<AgentContext[]> {
-    const q = channel ? `?channel=${encodeURIComponent(channel.replace(/^channel\//, ''))}` : '';
-    const res = await this.request<{ contexts?: AgentContextRecord[] | null }>(
-      `/v1/workspaces/${this.workspaceId}/agent-contexts${q}`
-    );
-    return (res?.contexts || []).map((r) => ({
-      agentName: r.agent_name || '',
-      channelName: r.channel_name || '',
-      promptTokens: r.prompt_tokens || 0,
-      contextWindow: r.context_window || 0,
-      windowSource: r.window_source === 'reported' || r.window_source === 'model' ? r.window_source : '',
-      model: r.model || '',
-      compactedAt: r.compacted_at ?? null,
-      updatedAt: r.updated_at || '',
-    }));
-  }
-
-  async getWorkspaceTokenStats(): Promise<WorkspaceTokenStats | null> {
-    try {
-      return await this.request<WorkspaceTokenStats>(`/v1/workspaces/${this.workspaceId}/tokens/stats`);
     } catch {
       return null;
     }

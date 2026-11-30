@@ -1385,20 +1385,7 @@ export function WorkspaceProvider({
       workspaceApi.listFiles().then((r) => {
         setFiles(r.files.filter((f) => !pendingDeletedFileIdsRef.current.has(f.id)));
       }).catch(() => {});
-      workspaceApi.listBrowserTabs().then((r) => setBrowserTabs(r.tabs)).catch(() => {});
-      workspaceApi.listBrowserContexts().then((r) => setBrowserContexts(r.contexts)).catch(() => {});
       workspaceApi.listConversations().then((c) => setDMConversations(c)).catch(() => {});
-      workspaceApi.listTodos().then((r) => setTodos(r.todos)).catch(() => {});
-      workspaceApi.listTimers().then((r) => setTimers(r.timers)).catch(() => {});
-      workspaceApi.listRoutines().then((r) => {
-        setRoutines(r.routines);
-        setRoutinesLoaded(true);
-      }).catch(() => { setRoutinesLoaded(true); });
-      workspaceApi.listKnowledge().then((r) => setKnowledge(r.entries)).catch(() => {});
-      workspaceApi.listNotifications().then((r) => {
-        setNotifications(r.notifications);
-        setUnreadNotificationCount(r.unreadCount);
-      }).catch(() => {});
     };
 
     let timer: ReturnType<typeof setInterval> | null = null;
@@ -1608,19 +1595,6 @@ export function WorkspaceProvider({
           workspaceApi.getWorkspace(),
           workspaceApi.discover(),
           workspaceApi.listFiles().then((r) => setFiles(r.files)).catch(() => {}),
-          workspaceApi.listBrowserTabs().then((r) => setBrowserTabs(r.tabs)).catch(() => {}),
-          workspaceApi.listBrowserContexts().then((r) => setBrowserContexts(r.contexts)).catch(() => {}),
-          workspaceApi.listTodos().then((r) => setTodos(r.todos)).catch(() => {}),
-          workspaceApi.listTimers().then((r) => setTimers(r.timers)).catch(() => {}),
-          workspaceApi.listRoutines().then((r) => {
-            setRoutines(r.routines);
-            setRoutinesLoaded(true);
-          }).catch(() => { setRoutinesLoaded(true); }),
-          workspaceApi.listKnowledge().then((r) => setKnowledge(r.entries)).catch(() => {}),
-          workspaceApi.listNotifications().then((r) => {
-            setNotifications(r.notifications);
-            setUnreadNotificationCount(r.unreadCount);
-          }).catch(() => {}),
         ]);
         if (cancelled) return;
 

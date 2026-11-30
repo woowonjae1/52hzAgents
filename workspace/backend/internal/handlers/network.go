@@ -67,7 +67,7 @@ func JoinNetwork(c *gin.Context) {
 
 	// 为此次会话生成唯一的 Session ID，并记录当前的时间。
 	newSessionID := uuid.New().String()
-	now := time.Now()
+	now := time.Now().UTC()
 	tx := db.DB.Begin()
 	if tx.Error != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to start join transaction"})
@@ -178,11 +178,13 @@ func JoinNetwork(c *gin.Context) {
 	})
 
 	// 广播事件至 Hub 通道。
-	hub.GlobalHub.Broadcast(hub.BroadcastMsg{
-		WorkspaceID: workspace.ID,
-		ChannelName: "core",
-		Payload:     string(fullEventBytes),
-	})
+	if hub.GlobalHub != nil {
+		hub.GlobalHub.Broadcast(hub.BroadcastMsg{
+			WorkspaceID: workspace.ID,
+			ChannelName: "core",
+			Payload:     string(fullEventBytes),
+		})
+	}
 
 	// 实时广播成员上线状态事件至工作区各客户端
 	_ = PublishWorkspaceStateEvent(workspace.ID, "workspace.member.status", "52hz:"+req.AgentName, "", gin.H{
@@ -226,12 +228,14 @@ func LeaveNetwork(c *gin.Context) {
 		return
 	}
 
-	// 寻找并更新成员的在线状态。
-	var member models.WorkspaceMember
-	memberErr := db.DB.Where("workspace_id = ? AND agent_name = ?", workspace.ID, req.AgentName).First(&member).Error
+	// 鉴权优先于成员查询
 	if !authorizeWorkspace(c, workspace) {
 		return
 	}
+
+	// 寻找并更新成员的在线状态。
+	var member models.WorkspaceMember
+	memberErr := db.DB.Where("workspace_id = ? AND agent_name = ?", workspace.ID, req.AgentName).First(&member).Error
 	if memberErr == nil {
 		if member.SessionID != nil && *member.SessionID != req.SessionID {
 			c.JSON(http.StatusConflict, gin.H{"error": "session_revoked"})
@@ -273,11 +277,13 @@ func LeaveNetwork(c *gin.Context) {
 		"timestamp": nowUnixMs,
 	})
 
-	hub.GlobalHub.Broadcast(hub.BroadcastMsg{
-		WorkspaceID: workspace.ID,
-		ChannelName: "core",
-		Payload:     string(fullEventBytes),
-	})
+	if hub.GlobalHub != nil {
+		hub.GlobalHub.Broadcast(hub.BroadcastMsg{
+			WorkspaceID: workspace.ID,
+			ChannelName: "core",
+			Payload:     string(fullEventBytes),
+		})
+	}
 
 	// 实时广播成员下线状态事件至工作区各客户端
 	_ = PublishWorkspaceStateEvent(workspace.ID, "workspace.member.status", "52hz:"+req.AgentName, "", gin.H{
@@ -344,7 +350,7 @@ func UpdatePresence(c *gin.Context) {
 	oldStatus := member.Status
 
 	// 刷新成员的最后一次心跳及状态。
-	now := time.Now()
+	now := time.Now().UTC()
 	member.LastHeartbeat = &now
 	if req.Status != "" {
 		member.Status = req.Status

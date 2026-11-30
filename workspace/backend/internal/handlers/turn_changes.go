@@ -18,7 +18,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/woowonjae1/52hzAgents/workspace/backend/internal/db"
-	"github.com/woowonjae1/52hzAgents/workspace/backend/internal/evaluator"
 	"github.com/woowonjae1/52hzAgents/workspace/backend/internal/hub"
 	"github.com/woowonjae1/52hzAgents/workspace/backend/internal/models"
 )
@@ -469,7 +468,7 @@ func openAgentTurnWithBypass(workspaceID string, channel *models.Channel, agentN
 				busyAgents := strings.Join(others, ", @")
 				queueMsg := fmt.Sprintf("⏳ @%s 排队中：@%s 正在目录 `%s` 工作，将在前序任务完成后自动开始。",
 					agentName, busyAgents, dir)
-				RelayPipelineAlert(workspaceID, "channel/"+channel.Name, queueMsg)
+				RelaySystemAlert(workspaceID, "channel/"+channel.Name, queueMsg)
 			}
 			return false
 		}
@@ -489,57 +488,7 @@ func openAgentTurnWithBypass(workspaceID string, channel *models.Channel, agentN
 		log.Printf("turn-changes: failed to open turn for @%s in %s: %v", agentName, channel.Name, err)
 		return false
 	}
-
-	// Capture the baseline verification run in the background so dispatch is
-	// never blocked. Only after the row exists: started before Create, the
-	// Update could land first, match no row, and lose the baseline.
-	if channel.VerificationCmd != nil && strings.TrimSpace(*channel.VerificationCmd) != "" {
-		cmdStr := strings.TrimSpace(*channel.VerificationCmd)
-		recID := record.ID
-		targetDir := dir
-		key := turnBaselineKey(workspaceID, channel.ID, agentName)
-		turnBaselinesPending.Store(key, recID)
-		go func() {
-			defer turnBaselinesPending.CompareAndDelete(key, recID)
-			if baselineRes, err := evaluator.RunVerificationCommand(targetDir, cmdStr, 30*time.Second); err == nil && baselineRes != nil {
-				encoded, _ := json.Marshal(baselineRes)
-				_ = db.DB.Model(&models.AgentTurnChange{}).Where("id = ?", recID).
-					Update("baseline_verify", encoded)
-			}
-		}()
-	}
 	return true
-}
-
-// turnBaselinesPending holds, per (workspace, channel, agent), the turn whose
-// baseline verification is still running, so a step evaluation can wait for
-// it instead of judging with no baseline.
-var turnBaselinesPending sync.Map
-
-func turnBaselineKey(workspaceID, channelID, agentName string) string {
-	return workspaceID + "|" + channelID + "|" + strings.ToLower(agentName)
-}
-
-func turnBaselinePending(workspaceID, channelID, agentName string) bool {
-	_, ok := turnBaselinesPending.Load(turnBaselineKey(workspaceID, channelID, agentName))
-	return ok
-}
-
-// GetLatestTurnBaselineVerify retrieves the baseline verification result recorded at dispatch time.
-func GetLatestTurnBaselineVerify(workspaceID, channelID, agentName string) *evaluator.VerificationRunResult {
-	var records []models.AgentTurnChange
-	if err := db.DB.Where("workspace_id = ? AND channel_id = ? AND agent_name = ?", workspaceID, channelID, agentName).
-		Order("started_at desc").Limit(1).Find(&records).Error; err != nil || len(records) == 0 {
-		return nil
-	}
-	if len(records[0].BaselineVerify) == 0 {
-		return nil
-	}
-	var res evaluator.VerificationRunResult
-	if err := json.Unmarshal(records[0].BaselineVerify, &res); err != nil {
-		return nil
-	}
-	return &res
 }
 
 // closeAgentTurn settles the agent's open turn in this channel by
@@ -669,21 +618,8 @@ func drainDirQueue(workspaceID, dir string) {
 		return
 	}
 
-	// Guard against waking turns out-of-order in channels with actively running pipelines
 	var channel models.Channel
-	if err := db.DB.Where("id = ?", queued.ChannelID).First(&channel).Error; err == nil {
-		var activePipeline models.ChannelPipeline
-		if err := db.DB.Where("channel_id = ? AND status IN ?", channel.ID, []string{"running", "retrying"}).First(&activePipeline).Error; err == nil {
-			var steps []models.PipelineStep
-			if err := json.Unmarshal(activePipeline.Steps, &steps); err == nil && activePipeline.CurrentIndex < len(steps) {
-				expectedAgent := steps[activePipeline.CurrentIndex].Agent
-				if !strings.EqualFold(queued.AgentName, expectedAgent) {
-					// This queued turn belongs to a future or different pipeline step; do not wake it prematurely
-					return
-				}
-			}
-		}
-	}
+	_ = db.DB.Where("id = ?", queued.ChannelID).First(&channel).Error
 
 	// Activate this queued turn
 	nowMs := time.Now().UnixMilli()
@@ -880,22 +816,6 @@ func ResetAllDanglingTurns() {
 			log.Printf("turn-changes: cleared %d dangling agent turn state(s) on startup", len(runningTurns))
 		}
 	}
-
-	// Also reset running/retrying channel pipelines so they do not block subsequent turns/messages on startup
-	var runningPipelines []models.ChannelPipeline
-	_ = db.DB.Where("status IN ?", []string{"running", "retrying"}).Find(&runningPipelines).Error
-	if len(runningPipelines) > 0 {
-		if err := db.DB.Model(&models.ChannelPipeline{}).
-			Where("status IN ?", []string{"running", "retrying"}).
-			Updates(map[string]interface{}{
-				"status":     "halted",
-				"updated_at": nowUTC,
-			}).Error; err != nil {
-			log.Printf("turn-changes: failed to reset dangling pipelines on startup: %v", err)
-		} else {
-			log.Printf("turn-changes: halted %d dangling channel pipeline(s) on startup", len(runningPipelines))
-		}
-	}
 }
 
 // CancelChannelTurns cancels all currently open or queued turns in a channel/workspace,
@@ -939,7 +859,7 @@ func CancelChannelTurns(workspaceID, channelID string) {
 	}
 	log.Printf("turn-changes: cancelled %d active/queued turn(s) for channel %s", len(turns), channelID)
 
-	// Also cancel any in-flight agent turn states and pipelines in this channel
+	// Also cancel any in-flight agent turn states in this channel
 	if channelID != "" {
 		var ch models.Channel
 		if err := db.DB.Where("id = ?", channelID).First(&ch).Error; err == nil {
@@ -950,12 +870,6 @@ func CancelChannelTurns(workspaceID, channelID string) {
 					"state":      models.AgentTurnError,
 					"error":      "turn cancelled by user",
 					"ended_at":   &nowUTC,
-					"updated_at": nowUTC,
-				})
-			db.DB.Model(&models.ChannelPipeline{}).
-				Where("channel_id = ? AND status IN ?", channelID, []string{"running", "retrying"}).
-				Updates(map[string]interface{}{
-					"status":     "halted_user",
 					"updated_at": nowUTC,
 				})
 		}

@@ -3,7 +3,7 @@
 import { Hint } from '@/components/ui/hint';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { BookPlus, Copy, Check, X, User, GitBranch, Sparkles, AlertCircle, Quote, FileCode, RotateCw } from 'lucide-react';
+import { Copy, Check, X, User, GitBranch, AlertCircle, Quote, FileCode, RotateCw } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { copyWithToast } from '@/lib/desktop';
 import { SignalMark } from '@/components/brand/signal-mark';
@@ -14,7 +14,6 @@ import { deriveIdentityColor } from '@/lib/identity-colors';
 import { AgentAvatar } from '@/components/agents/agent-avatar';
 import { MarkdownContent } from './markdown-content';
 import { extractThinking } from '@/lib/message-text';
-import { inferArtifact } from '@/lib/artifacts';
 import { ToolCallsDisclosure } from './intermediate-steps';
 import { Reasoning } from '@/components/ai-elements/reasoning';
 import { ToolCard } from '@/components/ai-elements/tool-card';
@@ -22,17 +21,13 @@ import { ToolConfirmation } from '@/components/ai-elements/tool-confirmation';
 import { TodoList, type TodoItem } from '@/components/agents/todo-list';
 import { FileDiff, type DiffLine } from '@/components/ai-elements/file-diff';
 import { ApprovalCard, type ApprovalCardQuestion } from '@/components/ai-elements/approval-card';
-import { RoutineProposalCard } from '@/components/chat/routine-proposal-card';
 import { MessageActions } from '@/components/ai-elements/message-actions';
 import { StreamingResponse, type StreamingResponseStatus } from '@/components/agents/streaming-response';
 import { Citations, Citation, type CitationItem } from '@/components/agents/citations';
 import { TurnChangesCapsule } from './turn-changes-capsule';
 import { workspaceApi } from '@/lib/api';
 import { useLayout } from '@/components/layout/layout-context';
-import { draftFromMessage, requestKnowledgeIntent } from '@/lib/knowledge-intent';
 import { useWorkspace } from '@/lib/workspace-context';
-import { useArtifacts, type ArtifactItem } from '@/lib/artifacts-context';
-import { ArtifactInlineCard } from '../canvas/artifact-inline-card';
 
 import { MessageAttachments, type Attachment } from './message-attachments';
 import { SystemNotice } from './system-notice';
@@ -337,12 +332,7 @@ export const ChatMessage = memo(function ChatMessage({
     return null;
   }, [message.metadata]);
 
-  const { openArtifact, openOutput } = useArtifacts();
-
-  // Extract or infer structured artifact for Canvas (code deliverables, standalone HTML/SVG, explicit artifact tags/metadata)
-  // Conversational Q&A, markdown text answers, explanations, and lists are NEVER turned into artifacts.
-  // Shared with the Outputs panel, which lists the same documents (lib/artifacts.ts).
-  const inferredArtifact = useMemo(() => inferArtifact(message, cleanContent), [message, cleanContent]);
+  const { setActiveRightTab } = useLayout();
 
   // Detect system errors or daemon interruptions (only for short runtime error notices, not content responses)
   const isErrorMessage = useMemo(() => {
@@ -402,15 +392,6 @@ export const ChatMessage = memo(function ChatMessage({
     void copyWithToast(message.content, 'Markdown source copied');
   }, [message.content]);
 
-  // Nothing is written here: the editor opens on the message text and the
-  // person decides what, if anything, becomes an entry every agent can read.
-  const handleSaveToKnowledge = useCallback(() => {
-    const text = (cleanContent || message.content || '').trim();
-    if (!text) return;
-    requestKnowledgeIntent({ kind: 'draft', draft: draftFromMessage(text, message.senderName) });
-    setViewMode('knowledge');
-  }, [cleanContent, message.content, message.senderName, setViewMode]);
-
   const handleQuote = useCallback(() => {
     if (onQuoteReply) {
       onQuoteReply(message);
@@ -441,16 +422,6 @@ export const ChatMessage = memo(function ChatMessage({
       }
     }
   }, [onRegenerate, message, currentUser.name, cleanContent]);
-
-  // An agent's proposed routine: decided in place (Approve / Reject).
-  const routineProposal = message.metadata?.routine_proposal;
-  if (routineProposal && typeof routineProposal === 'object' && routineProposal.routine_id) {
-    return (
-      <div className="py-1">
-        <RoutineProposalCard proposal={routineProposal} />
-      </div>
-    );
-  }
 
   if (isSystem) {
     return <SystemNotice message={message} agentNames={agentNames} workingDir={workingDir} />;
@@ -541,10 +512,6 @@ export const ChatMessage = memo(function ChatMessage({
           ) : null}
 
           {/* Canvas Artifact Card for Long Deliverables / Documents */}
-          {inferredArtifact && (
-            <ArtifactInlineCard artifact={inferredArtifact} />
-          )}
-
           {/* Main Answer Content OR Formatted Error Callout */}
           {isErrorMessage ? (
             <div className="my-2 p-3.5 rounded-xl border border-destructive/25 bg-destructive/5 dark:bg-destructive/10 text-foreground flex items-start gap-3 select-text selectable">
@@ -556,7 +523,7 @@ export const ChatMessage = memo(function ChatMessage({
                 </div>
               </div>
             </div>
-          ) : cleanContent && (!inferredArtifact || inferredArtifact.content.trim() !== cleanContent.trim()) ? (
+          ) : cleanContent ? (
             <StreamingResponse
               status={streamingStatus}
               copyText={cleanContent}
@@ -593,7 +560,7 @@ export const ChatMessage = memo(function ChatMessage({
               rawDiff={fileDiff.rawDiff}
               status={fileDiff.status === 'streaming' ? 'in-progress' : 'complete'}
               onOpenStudio={() => {
-                openOutput({ kind: 'local_file', path: fileDiff.file });
+                setActiveRightTab('diff');
               }}
             />
           ) : null}
@@ -761,8 +728,6 @@ export const ChatMessage = memo(function ChatMessage({
                 content={message.content}
                 senderType="agent"
                 variant="toolbar"
-                onOpenCanvas={inferredArtifact ? () => openArtifact(inferredArtifact) : undefined}
-                onSaveToKnowledge={handleSaveToKnowledge}
                 onQuote={handleQuote}
                 onRegenerate={handleRegenerate}
               />
@@ -784,16 +749,6 @@ export const ChatMessage = memo(function ChatMessage({
       <ContextMenuItem onClick={handleQuote}>
         <Quote className="size-4 mr-2 text-muted-foreground" />
         <span>Quote Reply</span>
-      </ContextMenuItem>
-      {inferredArtifact && (
-        <ContextMenuItem onClick={() => openArtifact(inferredArtifact)}>
-          <Sparkles className="size-4 mr-2 text-primary" />
-          <span>Open in Canvas</span>
-        </ContextMenuItem>
-      )}
-      <ContextMenuItem onClick={handleSaveToKnowledge}>
-        <BookPlus className="size-4 mr-2 text-muted-foreground" />
-        <span>Save to Knowledge…</span>
       </ContextMenuItem>
       <ContextMenuSeparator />
       <ContextMenuItem onClick={handleRegenerate}>

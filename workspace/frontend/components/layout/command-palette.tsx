@@ -3,7 +3,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useLayout, ViewMode } from './layout-context';
 import { useWorkspace } from '@/lib/workspace-context';
-import { useArtifacts } from '@/lib/artifacts-context';
 import { useGitStatus } from '@/lib/use-git-status';
 import { useTheme } from 'next-themes';
 import {
@@ -45,7 +44,6 @@ import {
   ArrowRight,
   Layers,
 } from 'lucide-react';
-import { requestKnowledgeIntent } from '@/lib/knowledge-intent';
 import { browseForFolder, recentWorkingDirs, rememberWorkingDir } from '@/components/chat/project-folder-picker';
 import { cn } from '@/lib/utils';
 import { toast } from '@/lib/toast';
@@ -160,7 +158,6 @@ export function CommandPalette() {
       : null
   );
 
-  const { openOutput } = useArtifacts();
   const { theme, setTheme } = useTheme();
 
   const currentPage = pageStack[pageStack.length - 1];
@@ -381,8 +378,8 @@ export function CommandPalette() {
       {
         id: 'nav-home',
         category: 'Navigation',
-        title: 'Home Dashboard',
-        subtitle: 'Overview, recent activity and agent monitoring',
+        title: 'Agent Team & Overview',
+        subtitle: 'Manage and connect agents',
         icon: <House className="size-4 text-foreground-muted" />,
         shortcut: ['G', 'H'],
         action: () => {
@@ -399,48 +396,6 @@ export function CommandPalette() {
         shortcut: ['G', 'T'],
         action: () => setViewMode('threads'),
       },
-      {
-        id: 'nav-tasks',
-        category: 'Navigation',
-        title: 'Tasks & Issues',
-        subtitle: 'Linear-style task tracking and issue list',
-        icon: <CheckSquare className="size-4 text-foreground-muted" />,
-        shortcut: ['G', 'A'],
-        action: () => setViewMode('tasks'),
-      },
-      {
-        id: 'nav-skills',
-        category: 'Navigation',
-        title: 'Skills & Capabilities',
-        subtitle: 'Manage MCP tools and agent custom skills',
-        icon: <Sparkles className="size-4 text-foreground-muted" />,
-        shortcut: ['G', 'E'],
-        action: () => setViewMode('skills'),
-      },
-      {
-        id: 'nav-knowledge',
-        category: 'Navigation',
-        title: 'Knowledge Base',
-        subtitle: 'Documentation, design guides and RFC specifications',
-        icon: <BookOpen className="size-4 text-foreground-muted" />,
-        shortcut: ['G', 'K'],
-        action: () => {
-          if (currentSessionId) {
-            setViewMode('threads');
-            setActiveRightTab('knowledge');
-          } else {
-            setViewMode('knowledge');
-          }
-        },
-      },
-      {
-        id: 'nav-inbox',
-        category: 'Navigation',
-        title: 'Notifications & Inbox',
-        subtitle: 'Unread activity and agent status alerts',
-        icon: <Inbox className="size-4 text-foreground-muted" />,
-        action: () => setViewMode('inbox'),
-      },
     ];
 
     // 4. Quick Actions
@@ -455,38 +410,26 @@ export function CommandPalette() {
         action: () => openNewThread(),
       },
       {
-        id: 'act-split-view',
-        category: 'Actions',
-        title: 'Toggle Dual Split View',
-        subtitle: 'Split workspace into side-by-side session grid',
-        icon: <Columns2 className="size-4 text-foreground-muted" />,
-        shortcut: ['Ctrl', '\\'],
-        action: () => {
-          const splitBtn = document.querySelector<HTMLButtonElement>('[aria-label*="Split"]');
-          splitBtn?.click();
-        },
-      },
-      {
         id: 'act-diff-studio',
         category: 'Actions',
         title: 'Toggle Diff Studio Panel',
-        subtitle: 'Inspect file trees, diff reviews and git synchronization',
+        subtitle: 'Inspect file diffs and git synchronization',
         icon: <FileDiff className="size-4 text-foreground-muted" />,
         action: () => setActiveRightTab(activeRightTab === 'diff' ? null : 'diff'),
       },
       {
-        id: 'act-preview',
+        id: 'act-terminal',
         category: 'Actions',
-        title: 'Toggle Web Preview Browser',
-        subtitle: 'Open built-in localhost dev-server browser sandbox',
+        title: 'Toggle Terminal Panel',
+        subtitle: 'Open integrated shell drawer',
         icon: <Globe className="size-4 text-foreground-muted" />,
-        action: () => setActiveRightTab(activeRightTab === 'preview' ? null : 'preview'),
+        action: () => setActiveRightTab(activeRightTab === 'terminal' ? null : 'terminal'),
       },
       {
         id: 'act-theme',
         category: 'Actions',
         title: `Switch Theme to ${theme === 'dark' ? 'Light' : 'Obsidian Dark'}`,
-        subtitle: 'Toggle between clean porcelain and obsidian physical materials',
+        subtitle: 'Toggle between light and dark theme',
         icon: theme === 'dark' ? <Sun className="size-4 text-foreground-muted" /> : <Moon className="size-4 text-foreground-muted" />,
         action: () => setTheme(theme === 'dark' ? 'light' : 'dark'),
       },
@@ -503,7 +446,7 @@ export function CommandPalette() {
         id: 'act-settings',
         category: 'Actions',
         title: 'Open Settings',
-        subtitle: 'Configure LLM API keys, model parameters and defaults',
+        subtitle: 'Configure workspace and agents',
         icon: <Settings className="size-4 text-foreground-muted" />,
         action: () => openSettings(),
       },

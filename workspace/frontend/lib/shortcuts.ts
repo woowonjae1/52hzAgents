@@ -46,16 +46,8 @@ export interface ShortcutSpec {
 
 /** `g`-prefixed navigation sequences, keyed by the second key pressed. */
 export const GOTO_SEQUENCE: Record<string, { view: string; label: string }> = {
-  h: { view: 'home', label: 'Home' },
+  h: { view: 'home', label: 'Agent Team' },
   t: { view: 'threads', label: 'Threads' },
-  a: { view: 'tasks', label: 'Tasks' },
-  m: { view: 'home', label: 'Agents' },
-  f: { view: 'files', label: 'Files' },
-  k: { view: 'knowledge', label: 'Knowledge' },
-  e: { view: 'skills', label: 'Skills' },
-  r: { view: 'routines', label: 'Routines' },
-  i: { view: 'inbox', label: 'Inbox' },
-  n: { view: 'connect', label: 'Connect agents' },
   s: { view: 'settings', label: 'Settings' },
 };
 
@@ -75,7 +67,7 @@ export const SHORTCUTS: ShortcutSpec[] = [
   {
     id: 'goto',
     group: 'Navigation',
-    label: 'Go to — threads (t), tasks (a), mission (m), files (f), knowledge (k), skills (e), routines (r), inbox (i), browser (b), connect (n), settings (s)',
+    label: 'Go to — threads (t), agent team (h), settings (s)',
     keys: ['G', 'then', 'key'],
   },
   { id: 'thread-n', group: 'Navigation', label: 'Open the Nth thread', keys: ['1'], scope: 'Thread list' },
