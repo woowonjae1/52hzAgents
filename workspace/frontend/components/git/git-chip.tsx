@@ -1,7 +1,7 @@
 'use client';
 
 import { Hint } from '@/components/ui/hint';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import {
   GitBranch,
   ChevronDown,
@@ -9,11 +9,12 @@ import {
   RefreshCw,
   ArrowDownToLine,
   ArrowUpFromLine,
-  FileDiff,
+  Check,
   Undo2,
-  X,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { headerChipClass } from '@/components/headers/header-chip';
 import { workspaceApi } from '@/lib/api';
 import { type GitStatus } from '@/lib/use-git-status';
@@ -38,22 +39,23 @@ function FileRow({
   onDiscard,
 }: {
   file: GitStatus['files'][number];
-  onViewDiff?: (path: string) => void;
+  onViewDiff: (path: string) => void;
   onDiscard?: (path: string) => void;
 }) {
   const [confirming, setConfirming] = useState(false);
 
   return (
-    <div className="group flex items-center gap-2 px-3 py-1 text-2xs hover:bg-surface3/60 focus-within:bg-surface3/60 transition-colors">
+    <div className="group flex min-w-0 items-center gap-2 rounded-md px-2 py-1 text-xs hover:bg-muted focus-within:bg-muted">
       <StatusLetter letter={file.status} />
       <Hint label={file.path}>
-        <span
-          className="flex-1 min-w-0 truncate text-left text-foreground-muted font-mono hover:text-foreground hover:underline cursor-pointer"
-          dir="rtl"
-          onClick={() => onViewDiff?.(file.path)}
+        <button
+          type="button"
+          aria-label={`View diff for ${file.path}`}
+          className="min-w-0 flex-1 truncate rounded-sm py-1 text-left font-mono text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
+          onClick={() => onViewDiff(file.path)}
         >
           {file.path}
-        </span>
+        </button>
       </Hint>
       <span className="shrink-0 font-mono tabular-nums text-3xs">
         {file.additions > 0 && <span className="text-status-success">+{file.additions}</span>}
@@ -63,52 +65,38 @@ function FileRow({
       <div className="opacity-100 sm:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 flex items-center gap-1 shrink-0 transition-opacity">
         {confirming ? (
           <div className="flex items-center gap-1 bg-status-danger/10 text-status-danger px-1.5 py-0.5 rounded text-3xs font-medium border border-status-danger/20">
-            <span>Discard?</span>
             <button
               type="button"
               onClick={() => {
                 setConfirming(false);
                 onDiscard?.(file.path);
               }}
-              className="underline hover:text-status-danger-hover font-semibold cursor-pointer"
+              className="font-semibold hover:underline cursor-pointer"
             >
-              Yes
+              Discard
             </button>
             <button
               type="button"
               onClick={() => setConfirming(false)}
               className="hover:underline text-foreground-extra-muted cursor-pointer"
             >
-              No
+              Cancel
             </button>
           </div>
-        ) : (
-          <>
-            {onViewDiff && (
-              <Hint label="View Diff">
-                <button
-                  type="button"
-                  onClick={() => onViewDiff(file.path)}
-                  className="size-4.5 rounded hover:bg-surface4 text-foreground-extra-muted hover:text-foreground flex items-center justify-center transition-colors cursor-pointer"
-                  aria-label={`View diff for ${file.path}`}
-                >
-                  <FileDiff className="size-3" />
-                </button>
-              </Hint>
-            )}
-            {onDiscard && !file.staged && (
-              <Hint label="Discard Changes">
-                <button
-                  type="button"
-                  onClick={() => setConfirming(true)}
-                  className="size-4.5 rounded hover:bg-status-danger/20 text-foreground-extra-muted hover:text-status-danger flex items-center justify-center transition-colors cursor-pointer"
-                  aria-label={`Discard changes in ${file.path}`}
-                >
-                  <Undo2 className="size-3" />
-                </button>
-              </Hint>
-            )}
-          </>
+        ) : onDiscard && !file.staged && (
+          <Hint label="Discard changes">
+            <Button
+              type="button"
+              size="sm"
+              mode="icon"
+              variant="ghost"
+              onClick={() => setConfirming(true)}
+              className="size-6 hover:text-status-danger"
+              aria-label={`Discard changes in ${file.path}`}
+            >
+              <Undo2 className="size-3" />
+            </Button>
+          </Hint>
         )}
       </div>
     </div>
@@ -130,32 +118,16 @@ export function GitChip({
   const [syncing, setSyncing] = useState(false);
   const [pulling, setPulling] = useState(false);
   const [pushing, setPushing] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
-  // These three belong above the `!status.available` early return below. Declared
-  // after it, they only ran on the renders that got past it, so the first render
-  // where git status arrived called more hooks than the one before it and React
-  // tore down the whole tree.
   const [selectedDiffFile, setSelectedDiffFile] = useState<string | null>(null);
   const [inspectorOpen, setInspectorOpen] = useState(false);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
 
   if (!status || !status.available) return null;
 
   const staged = status.files.filter((f) => f.staged);
   const unstaged = status.files.filter((f) => !f.staged);
+  const branch = status.branch || 'detached';
+  const hasChanges = status.files.length > 0;
+  const working = committing || syncing || pulling || pushing;
 
   const commit = async () => {
     if (!channelId || !message.trim() || status.files.length === 0) return;
@@ -182,9 +154,9 @@ export function GitChip({
     try {
       await workspaceApi.fetchGitRemote(channelId);
       await refresh();
-      toast.success('Synced with remote');
+      toast.success('Fetched remote updates');
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Sync failed');
+      toast.error(e instanceof Error ? e.message : 'Fetch failed');
     } finally {
       setSyncing(false);
     }
@@ -261,25 +233,120 @@ export function GitChip({
   };
 
   return (
-    <div ref={rootRef} className="relative shrink-0">
-      <Hint label={`${status.dir}${status.commit ? ` @ ${status.commit}` : ''}`}>
-        <button
-          onClick={() => setOpen((v) => !v)}
-          className={headerChipClass}
-        >
-          <GitBranch className="size-3 text-foreground-muted shrink-0" />
-          <span className="font-medium max-w-[85px] sm:max-w-[120px] truncate">{status.branch || 'detached'}</span>
-          {status.additions > 0 && (
-            <span className="font-mono tabular-nums text-2xs text-status-success">+{status.additions}</span>
-          )}
-          {status.deletions > 0 && (
-            <span className="font-mono tabular-nums text-2xs text-status-danger">−{status.deletions}</span>
-          )}
-          <ChevronDown className={cn('size-2.5 text-foreground-muted transition-transform', open && 'rotate-180')} />
-        </button>
-      </Hint>
+    <div className="shrink-0">
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            aria-label={`Git repository, ${branch}`}
+            title={`${status.dir}${status.commit ? ` @ ${status.commit}` : ''}`}
+            className={cn(headerChipClass, 'data-[state=open]:bg-selection data-[state=open]:border-selection-border')}
+          >
+            <GitBranch className="size-3 shrink-0 text-muted-foreground" />
+            <span className="max-w-[85px] truncate font-medium sm:max-w-[120px]">{branch}</span>
+            {status.additions > 0 && (
+              <span className="font-mono text-2xs tabular-nums text-status-success">+{status.additions}</span>
+            )}
+            {status.deletions > 0 && (
+              <span className="font-mono text-2xs tabular-nums text-status-danger">−{status.deletions}</span>
+            )}
+            <ChevronDown className={cn('size-2.5 text-muted-foreground transition-transform', open && 'rotate-180')} />
+          </button>
+        </PopoverTrigger>
 
-      {/* Multi-file Diff Inspector */}
+        <PopoverContent
+          align="end"
+          collisionPadding={12}
+          aria-label="Git repository"
+          className="w-[min(23rem,calc(100vw-1.5rem))] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto bg-popover p-0 shadow-lg backdrop-blur-none"
+        >
+          <div className="flex min-w-0 items-center gap-2.5 px-3.5 pb-3 pt-3.5">
+            <GitBranch className="size-4 shrink-0 text-primary" aria-hidden="true" />
+            <div className="min-w-0 flex-1">
+              <h2 className="truncate font-mono text-xs font-semibold" title={branch}>{branch}</h2>
+              <p className="truncate text-xs text-muted-foreground" title={status.dir}>{status.dir_name || status.dir}</p>
+            </div>
+            {(status.ahead > 0 || status.behind > 0) && (
+              <div className="flex shrink-0 gap-2 font-mono text-xs tabular-nums text-muted-foreground">
+                {status.ahead > 0 && <span aria-label={`${status.ahead} commits ahead`}>↑{status.ahead}</span>}
+                {status.behind > 0 && <span aria-label={`${status.behind} commits behind`}>↓{status.behind}</span>}
+              </div>
+            )}
+          </div>
+
+          {hasChanges ? (
+            <>
+              <div className="max-h-48 overflow-y-auto border-t border-border px-2 py-1.5">
+                {staged.length > 0 && (
+                  <section aria-label="Staged files">
+                    <div className="flex items-center justify-between gap-2 px-2 py-0.5">
+                      <h3 className="text-xs font-medium text-muted-foreground">Staged ({staged.length})</h3>
+                      <Button type="button" variant="ghost" size="sm" onClick={unstageAll} disabled={working || !channelId}>Unstage all</Button>
+                    </div>
+                    {staged.map((file) => <FileRow key={file.path} file={file} onViewDiff={handleViewDiff} />)}
+                  </section>
+                )}
+                {unstaged.length > 0 && (
+                  <section aria-label="Unstaged files">
+                    <div className="flex items-center justify-between gap-2 px-2 py-0.5">
+                      <h3 className="text-xs font-medium text-muted-foreground">Unstaged ({unstaged.length})</h3>
+                      <Button type="button" variant="ghost" size="sm" onClick={stageAll} disabled={working || !channelId}>Stage all</Button>
+                    </div>
+                    {unstaged.map((file) => <FileRow key={file.path} file={file} onViewDiff={handleViewDiff} onDiscard={handleDiscard} />)}
+                  </section>
+                )}
+              </div>
+              <form
+                className="border-t border-border px-3.5 py-3"
+                onSubmit={(event) => { event.preventDefault(); void commit(); }}
+              >
+                <label htmlFor="git-commit-message" className="mb-1.5 block text-xs font-medium">Commit message</label>
+                <textarea
+                  id="git-commit-message"
+                  value={message}
+                  onChange={(event) => setMessage(event.target.value)}
+                  disabled={committing}
+                  rows={2}
+                  className="block w-full resize-y rounded-md border border-input bg-background px-2.5 py-2 text-sm outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                  placeholder="Summarize the changes"
+                />
+                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs text-muted-foreground">
+                    {staged.length ? `${staged.length} staged` : 'Stages all changes before committing'}
+                  </span>
+                  <Button type="submit" size="sm" disabled={working || !channelId || !message.trim()}>
+                    {committing && <Loader2 className="size-3 animate-spin" />}
+                    Commit
+                  </Button>
+                </div>
+              </form>
+            </>
+          ) : (
+            <div className="flex items-center gap-2 border-t border-border px-3.5 py-2.5 text-xs text-muted-foreground">
+              <Check className="size-3.5 text-status-success" aria-hidden="true" />
+              Working tree clean
+            </div>
+          )}
+
+          <div className="flex items-center gap-0.5 border-t border-border px-2 py-1.5" aria-label="Remote actions">
+            <Button type="button" variant="ghost" size="sm" onClick={handleSync} disabled={working || !channelId}>
+              <RefreshCw className={cn('size-3', syncing && 'animate-spin')} />
+              Fetch
+            </Button>
+            <div className="ms-auto flex items-center gap-0.5">
+              <Button type="button" variant="ghost" size="sm" onClick={handlePull} disabled={working || !channelId}>
+                {pulling ? <Loader2 className="size-3 animate-spin" /> : <ArrowDownToLine className="size-3" />}
+                Pull
+              </Button>
+              <Button type="button" variant="ghost" size="sm" onClick={handlePush} disabled={working || !channelId}>
+                {pushing ? <Loader2 className="size-3 animate-spin" /> : <ArrowUpFromLine className="size-3" />}
+                Push
+              </Button>
+            </div>
+          </div>
+        </PopoverContent>
+      </Popover>
+
       <MultiDiffInspector
         isOpen={inspectorOpen}
         onClose={() => {
@@ -290,132 +357,8 @@ export function GitChip({
         files={status.files}
         initialFilePath={selectedDiffFile || undefined}
         title="Working Tree Changes"
-        subtitle={`${status.branch || 'detached'} @ ${status.dir}`}
+        subtitle={`${branch} @ ${status.dir}`}
       />
-
-      {open && (
-        <div className="absolute top-full right-0 mt-1.5 w-[320px] z-50 rounded-xl bg-surface2 border border-border-accent shadow-xl overflow-hidden">
-          {/* Header */}
-          <div className="flex items-center justify-between px-3 py-2.5 border-b border-border bg-surface1/60">
-            <div className="flex items-center gap-2 min-w-0">
-              <GitBranch className="size-3.5 text-foreground-extra-muted shrink-0" />
-              <span className="text-xs font-semibold text-foreground truncate">{status.branch || 'detached'}</span>
-              {(status.ahead > 0 || status.behind > 0) && (
-                <span className="text-3xs font-mono text-foreground-extra-muted shrink-0">
-                  {status.ahead > 0 && `↑${status.ahead}`}{status.behind > 0 && ` ↓${status.behind}`}
-                </span>
-              )}
-            </div>
-            <Hint label="git fetch --prune, then re-read status">
-              <button
-                onClick={handleSync}
-                disabled={syncing}
-                className="inline-flex items-center gap-1 px-2 py-0.5 text-2xs font-medium rounded-md bg-surface3 hover:bg-surface4 text-foreground transition-colors border border-border/60"
-              >
-                <RefreshCw className={cn("size-2.5 text-muted-foreground", syncing && "animate-spin")} />
-                Sync
-              </button>
-            </Hint>
-          </div>
-
-          {/* File list */}
-          <div className="max-h-[220px] overflow-y-auto py-1">
-            {status.files.length === 0 && (
-              <p className="px-3 py-3 text-2xs text-foreground-extra-muted text-center">Working tree clean</p>
-            )}
-
-            {staged.length > 0 && (
-              <>
-                <div className="flex items-baseline justify-between px-3 pt-1.5 pb-1">
-                  <span className="text-2xs font-medium text-foreground-muted">Staged ({staged.length})</span>
-                  <button
-                    onClick={unstageAll}
-                    className="text-2xs text-primary hover:underline transition-colors"
-                  >
-                    Unstage
-                  </button>
-                </div>
-                {staged.map((f) => (
-                  <FileRow
-                    key={`s-${f.path}`}
-                    file={f}
-                    onViewDiff={handleViewDiff}
-                  />
-                ))}
-              </>
-            )}
-
-            {unstaged.length > 0 && (
-              <>
-                <div className="flex items-baseline justify-between px-3 pt-2 pb-1">
-                  <span className="text-2xs font-medium text-foreground-muted">Unstaged ({unstaged.length})</span>
-                  <button
-                    onClick={stageAll}
-                    className="text-2xs text-primary hover:underline transition-colors"
-                  >
-                    Stage all
-                  </button>
-                </div>
-                {unstaged.map((f) => (
-                  <FileRow
-                    key={`u-${f.path}`}
-                    file={f}
-                    onViewDiff={handleViewDiff}
-                    onDiscard={handleDiscard}
-                  />
-                ))}
-              </>
-            )}
-          </div>
-
-          {/* Commit section */}
-          <div className="border-t border-border p-3 space-y-2.5 bg-surface1/40">
-            <textarea
-              value={message}
-              onChange={(e) => setMessage(e.target.value)}
-              placeholder={status.files.length === 0 ? 'Working tree clean' : staged.length === 0 ? 'Commit message (auto-stages all changes)…' : 'Write a commit message…'}
-              rows={2}
-              disabled={status.files.length === 0}
-              className="w-full resize-none rounded-lg bg-surface0 border border-border-accent px-2.5 py-2 text-xs text-foreground placeholder:text-foreground-extra-muted outline-none focus:border-accent disabled:opacity-50 transition-colors"
-            />
-
-            <button
-              onClick={commit}
-              disabled={committing || status.files.length === 0 || !message.trim()}
-              className="w-full h-8 rounded-lg bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 disabled:opacity-40 disabled:pointer-events-none transition-colors inline-flex items-center justify-center gap-1.5"
-            >
-              {committing && <Loader2 className="size-3 animate-spin" />}
-              {staged.length === 0 && unstaged.length > 0 ? 'Commit (Auto-stage all)' : 'Commit'}
-            </button>
-
-            {/* Remote actions. Always available — ahead/behind can be stale until
-                the sync above runs, so hiding them on those counts would hide
-                the push you just made a commit for. */}
-            <div className="flex items-center gap-2">
-              <Hint label="git pull --ff-only">
-                <button
-                  onClick={handlePull}
-                  disabled={pulling || !channelId}
-                  className="flex-1 h-8 rounded-lg bg-surface3 border border-border text-foreground text-xs font-medium hover:bg-surface4 disabled:opacity-40 disabled:pointer-events-none transition-colors inline-flex items-center justify-center gap-1.5"
-                >
-                  {pulling ? <Loader2 className="size-3 animate-spin" /> : <ArrowDownToLine className="size-3 text-foreground-muted" />}
-                  Pull{status.behind > 0 ? ` (${status.behind})` : ''}
-                </button>
-              </Hint>
-              <Hint label="git push -u origin <current branch>">
-                <button
-                  onClick={handlePush}
-                  disabled={pushing || !channelId}
-                  className="flex-1 h-8 rounded-lg bg-surface3 border border-border text-foreground text-xs font-medium hover:bg-surface4 disabled:opacity-40 disabled:pointer-events-none transition-colors inline-flex items-center justify-center gap-1.5"
-                >
-                  {pushing ? <Loader2 className="size-3 animate-spin" /> : <ArrowUpFromLine className="size-3 text-foreground-muted" />}
-                  Push{status.ahead > 0 ? ` (${status.ahead})` : ''}
-                </button>
-              </Hint>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

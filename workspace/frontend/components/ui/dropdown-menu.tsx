@@ -129,8 +129,8 @@ function DropdownMenuItem({
       data-slot="dropdown-menu-item"
       className={cn(
         'text-foreground relative flex cursor-default select-none items-center gap-2 rounded-lg px-3 py-2 text-[13.5px] font-medium outline-hidden transition-colors data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg:not([role=img]):not([class*=text-])]:opacity-60 [&_svg:not([class*=size-])]:size-4 [&_svg]:shrink-0',
-        'focus:bg-surface2 dark:focus:bg-white/10',
-        'data-[active=true]:bg-surface2 dark:data-[active=true]:bg-white/10',
+        'focus:bg-secondary',
+        'data-[active=true]:bg-secondary',
         inset && 'ps-8',
         variant === 'destructive' &&
           'text-destructive hover:text-destructive focus:text-destructive hover:bg-destructive/10 focus:bg-destructive/10 data-[active=true]:bg-destructive/10',
@@ -151,7 +151,7 @@ function DropdownMenuCheckboxItem({
     <DropdownMenuPrimitive.CheckboxItem
       data-slot="dropdown-menu-checkbox-item"
       className={cn(
-        'text-foreground relative flex cursor-default select-none items-center rounded-lg py-2 ps-8 pe-3 text-[13.5px] font-medium outline-hidden transition-colors focus:bg-surface2 dark:focus:bg-white/10 data-[active=true]:bg-surface2 dark:data-[active=true]:bg-white/10 data-disabled:pointer-events-none data-disabled:opacity-50',
+        'text-foreground relative flex cursor-default select-none items-center rounded-lg py-2 ps-8 pe-3 text-[13.5px] font-medium outline-hidden transition-colors focus:bg-secondary data-[active=true]:bg-secondary data-disabled:pointer-events-none data-disabled:opacity-50',
         className,
       )}
       checked={checked}
@@ -176,7 +176,7 @@ function DropdownMenuRadioItem({
     <DropdownMenuPrimitive.RadioItem
       data-slot="dropdown-menu-radio-item"
       className={cn(
-        'text-foreground relative flex cursor-default select-none items-center rounded-lg py-2 ps-6 pe-3 text-[13.5px] font-medium outline-hidden transition-colors focus:bg-surface2 dark:focus:bg-white/10 data-[active=true]:bg-surface2 dark:data-[active=true]:bg-white/10 data-disabled:pointer-events-none data-disabled:opacity-50',
+        'text-foreground relative flex cursor-default select-none items-center rounded-lg py-2 ps-6 pe-3 text-[13.5px] font-medium outline-hidden transition-colors focus:bg-secondary data-[active=true]:bg-secondary data-disabled:pointer-events-none data-disabled:opacity-50',
         className,
       )}
       {...props}

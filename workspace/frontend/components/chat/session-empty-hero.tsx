@@ -49,8 +49,8 @@ export const HERO_SUGGESTIONS: EmptyHeroSuggestion[] = [
 ];
 
 interface SessionEmptyHeroProps {
-  hasOnlineAgents: boolean;
   onlineAgentCount: number;
+  agentActionLabel: string;
   onAgentAction: () => void;
   onSelectPrompt: (prompt: string) => void;
   children?: React.ReactNode;
@@ -62,8 +62,8 @@ interface SessionEmptyHeroProps {
  * greeting above and 2x2 descriptive suggestion cards below.
  */
 export function SessionEmptyHero({
-  hasOnlineAgents,
   onlineAgentCount,
+  agentActionLabel,
   onAgentAction,
   onSelectPrompt,
   children,
@@ -88,20 +88,19 @@ export function SessionEmptyHero({
           type="button"
           onClick={onAgentAction}
           className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-border/70 dark:border-white/[0.08] bg-surface1/80 dark:bg-white/[0.03] hover:bg-surface2 text-2xs font-medium text-muted-foreground hover:text-foreground shadow-xs transition-all cursor-pointer select-none active:scale-95"
-          title={hasOnlineAgents ? "Manage Agent Team" : "Connect an agent"}
+          title={onlineAgentCount > 0 ? 'Open Agent Team' : agentActionLabel}
         >
           <span
             className={cn(
               'size-1.5 rounded-full shrink-0',
-              hasOnlineAgents ? 'bg-emerald-500 animate-pulse' : 'bg-muted-foreground/40'
+              onlineAgentCount > 0 ? 'bg-status-success' : 'bg-muted-foreground/40'
             )}
           />
           <span>
-            {hasOnlineAgents
+            {onlineAgentCount > 0
               ? `${onlineAgentCount} ${onlineAgentCount === 1 ? 'agent' : 'agents'} online`
-              : 'Connect an agent'}
+              : agentActionLabel}
           </span>
-          {hasOnlineAgents && <span className="text-foreground-muted">/ Manage Agent Team</span>}
         </button>
 
         <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground">

@@ -167,19 +167,16 @@ export default function QuickBarPage() {
 
   return (
     <div className="flex flex-col w-full min-h-screen bg-transparent p-2 select-none overflow-hidden font-sans">
-      <div ref={containerRef} className="flex flex-col w-full bg-[#121215]/95 backdrop-blur-2xl border border-white/12 rounded-2xl shadow-2xl overflow-hidden [app-region:drag] animate-in fade-in-0 zoom-in-95 duration-150 ring-1 ring-white/10">
+      <div ref={containerRef} className="flex flex-col w-full bg-surface-overlay/95 text-foreground backdrop-blur-2xl border border-border-chrome rounded-2xl shadow-2xl overflow-hidden [app-region:drag] animate-in fade-in-0 zoom-in-95 duration-150 ring-1 ring-border">
         {/* Main Input Row */}
         <div className="flex items-center gap-2.5 px-3.5 py-3.5 [app-region:no-drag]">
           {/* Agent Picker Pill */}
-          <div className="relative shrink-0 flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-xs text-white/80 font-medium hover:bg-white/10 transition-colors">
+          <div className="relative shrink-0 flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface1 border border-border text-xs text-foreground font-medium hover:bg-secondary transition-colors">
             <Sparkles className="size-3.5 text-status-warning shrink-0" />
             <Select value={selectedAgent} onValueChange={setSelectedAgent}>
               <SelectTrigger
                 size="sm"
-                /* The quickbar paints its own dark glass regardless of theme,
-                   so the trigger is transparent here rather than inheriting
-                   the app surface tokens. */
-                className="w-auto border-0 bg-transparent shadow-none text-xs text-white px-0 h-auto focus-visible:ring-0 cursor-pointer"
+                className="w-auto border-0 bg-transparent shadow-none text-xs text-foreground px-0 h-auto focus-visible:ring-0 cursor-pointer"
               >
                 <SelectValue placeholder="Auto Route" />
               </SelectTrigger>
@@ -215,7 +212,7 @@ export default function QuickBarPage() {
               if (e.key === 'Enter') handleSend();
             }}
             placeholder="Command agents or ask anything... (Enter to send · Ctrl+Enter to open workspace)"
-            className="flex-1 min-w-0 bg-transparent text-sm text-white placeholder:text-white/40 outline-none"
+            className="flex-1 min-w-0 bg-transparent text-sm text-foreground placeholder:text-muted-foreground outline-none"
             disabled={loading}
           />
 
@@ -231,7 +228,7 @@ export default function QuickBarPage() {
                 <button
                   onClick={handleSend}
                   disabled={!prompt.trim()}
-                  className="size-7 flex items-center justify-center rounded-lg bg-white/10 hover:bg-white/20 text-white/80 hover:text-white disabled:opacity-30 ui-transition cursor-pointer"
+                  className="size-7 flex items-center justify-center rounded-lg bg-primary hover:bg-brand-hover text-primary-foreground disabled:opacity-30 ui-transition cursor-pointer"
                 >
                   <CornerDownLeft className="size-3.5" />
                 </button>
@@ -241,7 +238,7 @@ export default function QuickBarPage() {
             <Hint label="Open full workspace (Ctrl+Enter)">
               <button
                 onClick={handleOpenFull}
-                className="size-7 flex items-center justify-center rounded-lg hover:bg-white/10 text-white/50 hover:text-white transition-colors cursor-pointer"
+                className="size-7 flex items-center justify-center rounded-lg hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
               >
                 <Maximize2 className="size-3.5" />
               </button>
@@ -250,7 +247,7 @@ export default function QuickBarPage() {
             <Hint label="Dismiss (Esc)">
               <button
                 onClick={handleDismiss}
-                className="size-7 flex items-center justify-center rounded-lg hover:bg-white/10 text-white/50 hover:text-white transition-colors cursor-pointer"
+                className="size-7 flex items-center justify-center rounded-lg hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
               >
                 <X className="size-3.5" />
               </button>
@@ -260,15 +257,15 @@ export default function QuickBarPage() {
 
         {/* Live Status / Result Preview Bar */}
         {(statusText || latestResponse) && (
-          <div className="px-3.5 pb-3 pt-1 border-t border-white/5 flex flex-col gap-1 text-xs [app-region:no-drag]">
+          <div className="px-3.5 pb-3 pt-1 border-t border-border flex flex-col gap-1 text-xs [app-region:no-drag]">
             {statusText && (
-              <div className="flex items-center gap-2 text-white/60 text-2xs">
+              <div className="flex items-center gap-2 text-muted-foreground text-2xs">
                 <span className="size-1.5 rounded-full bg-status-warning animate-pulse shrink-0" />
                 <span className="truncate">{statusText}</span>
               </div>
             )}
             {latestResponse && (
-              <div className="max-h-72 overflow-y-auto text-white/90 text-xs bg-black/30 rounded-lg p-2.5 leading-relaxed font-sans border border-white/5">
+              <div className="max-h-72 overflow-y-auto text-foreground text-xs bg-muted rounded-lg p-2.5 leading-relaxed font-sans border border-border">
                 <p className="whitespace-pre-wrap">{latestResponse}</p>
                 <button
                   onClick={handleOpenFull}

@@ -34,21 +34,11 @@ function getProjectInitials(name: string): string {
   return clean.slice(0, 2).toUpperCase() || 'PR';
 }
 
-function getDeterministicHsl(str: string): string {
-  let hash = 0;
-  for (let i = 0; i < str.length; i++) {
-    hash = str.charCodeAt(i) + ((hash << 5) - hash);
-  }
-  const h = Math.abs(hash) % 360;
-  return `hsl(${h}, 65%, 52%)`;
-}
-
 interface ProjectEntry {
   id: string;
   name: string;
   path: string;
   initials: string;
-  color: string;
   sessionCount: number;
 }
 
@@ -108,7 +98,6 @@ export function DesktopAppBar() {
         name,
         path,
         initials: getProjectInitials(name),
-        color: getDeterministicHsl(name),
         sessionCount: count,
       };
     });
@@ -219,18 +208,9 @@ export function DesktopAppBar() {
                       className={cn(
                         'size-9 rounded-xl flex items-center justify-center font-mono font-bold text-xs tracking-tight transition-all duration-150 cursor-pointer active:scale-95',
                         isActive
-                          ? 'border shadow-xs'
+                          ? 'border border-selection-border bg-selection text-selection-foreground shadow-xs'
                           : 'bg-surface2/60 text-foreground-muted hover:text-foreground hover:bg-surface3/80'
                       )}
-                      style={
-                        isActive
-                          ? {
-                              color: p.color,
-                              backgroundColor: `color-mix(in srgb, ${p.color} 16%, transparent)`,
-                              borderColor: `color-mix(in srgb, ${p.color} 50%, transparent)`,
-                            }
-                          : undefined
-                      }
                     >
                       {p.initials}
                     </button>

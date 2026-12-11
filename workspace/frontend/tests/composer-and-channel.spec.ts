@@ -112,6 +112,40 @@ test.describe('Composer & Channel Header Regression Tests', () => {
     expect(errors, `Uncaught errors in ChannelHeader: ${errors.join('\n')}`).toEqual([]);
   });
 
+  test('Settings keeps draft changes across sections and saves on request', async ({ page }) => {
+    let name = 'Default Workspace';
+    await page.route('**/v1/workspaces/default', async (route) => {
+      if (route.request().method() === 'PATCH') name = route.request().postDataJSON().name;
+      return route.fulfill({ json: {
+        id: 'default',
+        workspaceId: 'default',
+        name,
+        slug: 'default',
+        status: 'active',
+        agents: [],
+        channels: [],
+      } });
+    });
+    await page.goto('/default/');
+    await page.getByRole('button', { name: 'Workspace Settings' }).click();
+    const sections = page.getByRole('navigation', { name: 'Settings sections' });
+    await expect(sections.getByRole('button', { name: 'Desktop' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
+    const nameField = page.getByRole('textbox', { name: 'Workspace name' });
+    await nameField.fill('Review workspace');
+    await sections.getByRole('button', { name: 'Appearance' }).click();
+    const theme = page.getByRole('combobox', { name: 'Theme' });
+    await theme.click();
+    await page.getByRole('option', { name: 'Light' }).click();
+    await expect(page.locator('html')).toHaveClass(/\blight\b/);
+    await sections.getByRole('button', { name: 'Workspace' }).click();
+    await expect(nameField).toHaveValue('Review workspace');
+    expect(name).toBe('Default Workspace');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+    expect(name).toBe('Review workspace');
+  });
+
   test('PromptComposer keeps attachment and agent mentions with the simplified toolbar', async ({ page }) => {
     const errors = attachErrorGuards(page);
 

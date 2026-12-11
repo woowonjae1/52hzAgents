@@ -11,7 +11,7 @@ const buttonVariants = cva(
       variant: {
         primary:
           'bg-primary text-primary-foreground hover:bg-primary/90 data-[state=open]:bg-primary/90',
-        mono: 'bg-primary text-white dark:text-black hover:bg-primary/90 dark:hover:bg-surface4/90 data-[state=open]:bg-primary/90 dark:data-[state=open]:bg-surface4/90',
+        mono: 'bg-primary text-primary-foreground hover:bg-brand-hover data-[state=open]:bg-brand-hover',
         destructive:
           'bg-destructive text-destructive-foreground hover:bg-destructive/90 data-[state=open]:bg-destructive/90',
         secondary:

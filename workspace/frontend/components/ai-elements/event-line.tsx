@@ -219,7 +219,7 @@ export function EventLine({
             // enough separation next to plain text.
             //
             // `max-w-[46ch]` because without it a long argument (a glob like
-            // `workspace/frontend/components/mission/*.tsx`) stretches the chip
+            // `workspace/frontend/components/chat/*.tsx`) stretches the chip
             // across the full width of a ~1000px transcript, and a 900px-wide
             // rounded rectangle is a card no matter what it is called. Capped, it
             // truncates and the row keeps its compact shape.

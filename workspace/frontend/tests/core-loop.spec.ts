@@ -109,9 +109,9 @@ test.describe('Core Loop E2E Regression Suite (Connect -> Message -> Approval ->
     await expect(profile.getByText('Description', { exact: true })).toHaveCount(1);
     await profile.getByRole('button', { name: 'Close (Esc)' }).click();
 
-    await page.getByRole('button', { name: 'Connect Agent', exact: true }).click();
+    await page.getByRole('button', { name: 'Connect agent', exact: true }).click();
     const connect = page.getByRole('dialog', { name: 'Connect an agent' });
-    await expect(connect.getByRole('button', { name: 'Connected Claude Code' })).toBeDisabled();
+    await expect(connect.getByRole('status', { name: 'Connected Claude Code' })).toBeVisible();
     const launched = page.waitForRequest((request) => request.url().includes('/v1/agents/chatgpt/launch?') && request.method() === 'POST');
     await connect.getByRole('button', { name: 'Connect ChatGPT / Codex' }).click();
     expect((await launched).postDataJSON()).toMatchObject({ agent_type: 'chatgpt' });

@@ -126,7 +126,7 @@ function SelectItem({
       data-slot="select-item"
       className={cn(
         'text-foreground relative flex w-full cursor-default select-none items-center gap-2 rounded-lg py-2 ps-8 pe-3 text-[13.5px] font-medium outline-hidden transition-colors',
-        'focus:bg-surface2 dark:focus:bg-white/10',
+        'focus:bg-secondary',
         'data-disabled:pointer-events-none data-disabled:opacity-50',
         className,
       )}

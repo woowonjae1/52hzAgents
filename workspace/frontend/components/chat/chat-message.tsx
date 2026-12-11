@@ -739,7 +739,7 @@ export const ChatMessage = memo(function ChatMessage({
       </MessageContent>
     </Message>
     </ContextMenuTrigger>
-    <ContextMenuContent className="ai-elements-theme w-60">
+    <ContextMenuContent className="w-60">
       <ContextMenuItem onClick={handleCopyPlain}>
         <Copy className="size-4 mr-2 text-muted-foreground" />
         <span>Copy Plain Text</span>

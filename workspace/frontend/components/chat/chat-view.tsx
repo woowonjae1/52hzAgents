@@ -301,7 +301,17 @@ export function ChatView() {
     [hasSpecificParticipants, onlineAgents, sessionParticipants]
   );
   const canChatInCurrentSession = hasSpecificParticipants ? sessionOnlineAgents.length > 0 : hasOnlineAgents;
-  const isMissingParticipant = hasSpecificParticipants && sessionOnlineAgents.length === 0;
+  const sessionAgents = hasSpecificParticipants
+    ? agents.filter((agent) => sessionParticipants.includes(agent.agentName))
+    : agents;
+  const agentRecoveryLabel = agents.length === 0
+    ? 'Connect agent'
+    : sessionAgents.length === 1 ? 'Manage agent' : 'Manage agents';
+  const openAgentRecovery = () => {
+    if (agents.length === 0) openAgentConnect();
+    else if (sessionAgents.length === 1) setSelectedAgentName(sessionAgents[0].agentName);
+    else setViewMode('home');
+  };
 
   // Only display agents who are currently connected / online or actively working in this session,
   // rather than cluttering with offline historical agents from the database roster.
@@ -1127,7 +1137,7 @@ export function ChatView() {
       })()}
 
       {/* Messages */}
-      <div className="ai-elements-theme flex-1 min-h-0 flex flex-col overflow-hidden bg-background text-foreground">
+      <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-background text-foreground">
         {loading && displayMessages.length === 0 ? (
           <div className="flex-1 flex flex-col justify-end p-6 space-y-5 max-w-(--chat-column) mx-auto w-full animate-pulse select-none">
             <div className="flex items-start gap-3">
@@ -1164,9 +1174,9 @@ export function ChatView() {
             </div>
           ) : (
             <SessionEmptyHero
-              hasOnlineAgents={hasOnlineAgents}
-              onlineAgentCount={onlineAgents.length}
-              onAgentAction={hasOnlineAgents ? () => setViewMode('home') : openAgentConnect}
+              onlineAgentCount={sessionOnlineAgents.length}
+              agentActionLabel={agentRecoveryLabel}
+              onAgentAction={canChatInCurrentSession ? () => setViewMode('home') : openAgentRecovery}
               onSelectPrompt={(prompt) => {
                 setInjectedDraft(prompt);
                 handleDraftChange(prompt);
@@ -1196,7 +1206,7 @@ export function ChatView() {
                           : 'No agents are online in this workspace. Connect one to send.')
                       : undefined
                   }
-                  suppressSendBlockedNotice={isMissingParticipant}
+                  suppressSendBlockedNotice={!canChatInCurrentSession}
                 />
               )}
             </SessionEmptyHero>
@@ -1272,12 +1282,16 @@ export function ChatView() {
           <div className="relative px-4 lg:px-8 pb-4 pt-3 bg-gradient-to-t from-background via-background/95 to-transparent">
             {/* Shares `--chat-column` with the message list above it. */}
             <div className="mx-auto w-full max-w-(--chat-column)">
-              {isMissingParticipant && (
+              {!canChatInCurrentSession && (
                 <div
                   className="mb-2.5 flex items-center justify-between gap-3 px-3.5 py-2 rounded-2xl bg-surface1 border border-border text-foreground text-xs">
                   <div className="flex items-center gap-2 min-w-0">
                     <AlertTriangle className="size-3.5 shrink-0 text-status-warning" />
-                    {sessionParticipants.length <= 2 ? (
+                    {sessionAgents.some((agent) => agent.status === 'launching') ? (
+                      <span className="truncate">Waiting for an agent to connect</span>
+                    ) : !hasSpecificParticipants ? (
+                      <span className="truncate">{agents.length > 0 ? 'No agents are online' : 'No agents registered'}</span>
+                    ) : sessionParticipants.length <= 2 ? (
                       <span className="truncate">
                         {sessionParticipants.map((p) => `@${p}`).join(' and ')}{' '}
                         {sessionParticipants.length === 1 ? 'is' : 'are'} offline
@@ -1293,10 +1307,10 @@ export function ChatView() {
                   <div className="shrink-0 flex items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={openAgentConnect}
+                      onClick={openAgentRecovery}
                       className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-surface2 hover:bg-surface3 border border-border/60 text-foreground text-2xs font-medium transition-colors"
                     >
-                      <span>Connect</span>
+                      {agentRecoveryLabel}
                     </button>
                   </div>
                 </div>
@@ -1324,7 +1338,7 @@ export function ChatView() {
                         : 'No agents are online in this workspace. Connect one to send.')
                     : undefined
                 }
-                suppressSendBlockedNotice={isMissingParticipant}
+                suppressSendBlockedNotice={!canChatInCurrentSession}
               />
             </div>
           </div>

@@ -28,6 +28,7 @@ export interface MarkColorPreset {
  * which is exactly how this was first written.
  */
 export const MARK_COLOR_PRESETS: MarkColorPreset[] = [
+  { value: '#3a617e', label: 'Fjord' },
   { value: '#1c6ea4', label: 'Signal' },
   { value: '#137d74', label: 'Teal' },
   { value: '#4a7c3f', label: 'Moss' },
@@ -38,7 +39,7 @@ export const MARK_COLOR_PRESETS: MarkColorPreset[] = [
   { value: '#5a6b78', label: 'Slate' },
 ];
 
-/** The mark's original colour, and the fallback baked into the SVG fills. */
+/** The default mark colour, also used by the SVG when no preference is set. */
 export const DEFAULT_MARK_COLOR = MARK_COLOR_PRESETS[0].value;
 
 export const MARK_COLOR_STORAGE_KEY = '52hz-mark-color';
@@ -66,13 +67,7 @@ export function readStoredMarkColor(): string {
 
 export function applyMarkColor(color: string) {
   if (typeof document === 'undefined') return;
-  const hex = normalizeMarkColor(color);
-  document.documentElement.style.setProperty(MARK_COLOR_CSS_VAR, hex);
-  document.documentElement.style.setProperty('--brand', hex);
-  document.documentElement.style.setProperty('--brand-hover', hex);
-  document.documentElement.style.setProperty('--primary', hex);
-  document.documentElement.style.setProperty('--ring', hex);
-  document.documentElement.style.setProperty('--border-accent', `color-mix(in oklab, ${hex} 40%, transparent)`);
+  document.documentElement.style.setProperty(MARK_COLOR_CSS_VAR, normalizeMarkColor(color));
 }
 
 const listeners = new Set<(color: string) => void>();
@@ -108,4 +103,4 @@ export function subscribeMarkColor(fn: (color: string) => void): () => void {
  * Kept as a string literal (not a function serialised with .toString()) because
  * minification would rename the constants it closes over.
  */
-export const MARK_COLOR_PREPAINT_SCRIPT = `(function(){try{var v=localStorage.getItem('${MARK_COLOR_STORAGE_KEY}');if(v&&/^#[0-9a-fA-F]{6}$/.test(v)){document.documentElement.style.setProperty('${MARK_COLOR_CSS_VAR}',v);document.documentElement.style.setProperty('--brand',v);document.documentElement.style.setProperty('--primary',v);document.documentElement.style.setProperty('--ring',v);}}catch(e){}})();`;
+export const MARK_COLOR_PREPAINT_SCRIPT = `(function(){try{var v=localStorage.getItem('${MARK_COLOR_STORAGE_KEY}');if(v&&/^#[0-9a-fA-F]{6}$/.test(v)){document.documentElement.style.setProperty('${MARK_COLOR_CSS_VAR}',v);}}catch(e){}})();`;

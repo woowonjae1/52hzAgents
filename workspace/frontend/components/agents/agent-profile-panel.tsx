@@ -1,10 +1,11 @@
 'use client';
 
 import { Hint } from '@/components/ui/hint';
+import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Switch } from '@/components/ui/switch';
 import { useState, useEffect, useCallback } from 'react';
-import { X, Copy, Check, Plus, Globe, Folder, Monitor, UserRoundCog, Cloud, Trash2, KeyRound, RefreshCw, Sparkles, ExternalLink, Terminal, ShieldCheck, ShieldX, Activity, Power, Cpu, ChevronDown, Coins } from 'lucide-react';
+import { X, Copy, Check, Plus, Globe, Folder, Monitor, UserRoundCog, Cloud, Trash2, KeyRound, RefreshCw, Sparkles, ExternalLink, Terminal, ShieldCheck, ShieldX, Activity, Power, Cpu, ChevronDown, ChevronRight, Coins } from 'lucide-react';
 import { useLayout } from '@/components/layout/layout-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { AgentAvatar } from '@/components/agents/agent-avatar';
@@ -49,6 +50,8 @@ export function AgentProfilePanel() {
   const { isCopied, copyToClipboard } = useCopyToClipboard();
 
   const agent = agents.find((a) => a.agentName === selectedAgentName);
+  const agentName = agent?.agentName;
+  const canConfigure = agent?.status === 'online';
 
   const isCloud = agent?.agentType?.startsWith('cloud:') ?? false;
   const [runtimeAction, setRuntimeAction] = useState<'connect' | 'stop' | null>(null);
@@ -64,35 +67,34 @@ export function AgentProfilePanel() {
   const [usage, setUsage] = useState<AgentUsage | null>(null);
 
   const refreshDiagnostics = useCallback(async () => {
-    if (!agent) return;
+    if (!agentName || loadingDiagnostics) return;
     setLoadingDiagnostics(true);
     try {
-      const [nextRuntime, nextLogs, nextApprovals, nextUsage] = await Promise.all([
-        workspaceApi.getAgentRuntime(agent.agentName),
-        workspaceApi.listAgentLogs(agent.agentName, 20),
+      const [nextRuntime, nextLogs, nextApprovals] = await Promise.allSettled([
+        workspaceApi.getAgentRuntime(agentName),
+        workspaceApi.listAgentLogs(agentName, 20),
         workspaceApi.listAgentApprovals('pending'),
-        workspaceApi.getAgentUsage(agent.agentName).catch(() => null),
       ]);
-      setRuntime(nextRuntime);
-      setLogs(nextLogs);
-      setApprovals(nextApprovals.filter((approval) => approval.agentName === agent.agentName));
-      setUsage(nextUsage);
-      if (nextUsage) {
-        setCurrentModel(nextUsage.current_model || null);
-        setAvailableModels(parseReportedModels(nextUsage.available_models));
-      }
-    } catch {
-      // A local/cloud agent may not expose bridge diagnostics.
+      if (nextRuntime.status === 'fulfilled') setRuntime(nextRuntime.value);
+      if (nextLogs.status === 'fulfilled') setLogs(nextLogs.value);
+      if (nextApprovals.status === 'fulfilled') setApprovals(nextApprovals.value.filter((approval) => approval.agentName === agentName));
     } finally {
       setLoadingDiagnostics(false);
     }
-  }, [agent]);
+  }, [agentName, loadingDiagnostics]);
 
-  // set_model reaches the adapter over the control channel, which an
-  // offline agent is not polling - the change would look accepted and go
-  // nowhere, so the control is disabled rather than failing silently.
-  const canConfigure = !!agent && agent.status === 'online';
   const offlineHint = 'Agent offline — connect it first';
+  useEffect(() => {
+    if (!agentName || !canConfigure) return;
+    let active = true;
+    workspaceApi.getAgentUsage(agentName).then((data) => {
+      if (!active || !data) return;
+      setUsage(data);
+      setCurrentModel(data.current_model || null);
+      setAvailableModels(parseReportedModels(data.available_models));
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [agentName, canConfigure]);
 
   /*
     Mirror a switch made on another surface into this panel's own state.
@@ -121,8 +123,6 @@ export function AgentProfilePanel() {
       setSwitchingModel(false);
     }
   };
-
-  useEffect(() => { void refreshDiagnostics(); }, [refreshDiagnostics]);
 
   const resolveApproval = useCallback(async (approval: AgentApproval, status: 'approved' | 'rejected') => {
     try {
@@ -315,7 +315,7 @@ export function AgentProfilePanel() {
               <div className="flex items-center gap-1.5 mt-1">
                 <span className={cn(
                   'inline-flex items-center gap-1 text-2xs px-1.5 py-px rounded font-medium',
-                  isOnline ? 'bg-status-success/10 text-status-success' : 'bg-surface2 text-foreground-muted dark:text-foreground-extra-muted'
+                    isOnline ? 'bg-status-success/10 text-status-success' : 'bg-muted text-muted-foreground'
                 )}>
                   <span className={cn('size-1.5 rounded-full', isOnline ? 'bg-status-success' : 'bg-foreground-extra-muted')} />
                   {isWorking ? 'working' : agent.status}
@@ -546,49 +546,50 @@ export function AgentProfilePanel() {
             </div>
           </div>
 
-          {/* Token Usage & Context Capacity Card */}
-          <div className="rounded-lg border overflow-hidden">
-            <div className="px-3.5 py-2.5 flex items-center justify-between border-b border-border/60">
-              <div className="flex items-center gap-1.5">
-                <Coins className="size-3 text-primary" />
-                <span className="text-xs font-medium">Token Usage & Context</span>
-              </div>
+          {usage && (
+            <div className="rounded-lg border overflow-hidden">
+              <div className="px-3.5 py-2.5 flex items-center justify-between border-b border-border/60">
+                <div className="flex items-center gap-1.5">
+                  <Coins className="size-3 text-primary" />
+                  <span className="text-xs font-medium">Token Usage & Context</span>
+                </div>
 
-            </div>
-            <div className="p-3.5 space-y-2.5">
-              <div className="grid grid-cols-2 gap-2 text-2xs">
-                <div className="p-2 rounded-lg bg-surface2/40 border border-border/60">
-                  <div className="text-3xs text-muted-foreground">Context Window</div>
-                  <div className="font-semibold font-mono tabular-nums text-foreground mt-0.5">
-                    {fmtWindow(usage?.context_window_size)}
-                  </div>
-                </div>
-                <div className="p-2 rounded-lg bg-surface2/40 border border-border/60">
-                  <div className="text-3xs text-muted-foreground">Last Prompt</div>
-                  <div className="font-semibold font-mono tabular-nums text-foreground mt-0.5">
-                    {usage?.last_prompt_tokens ? fmtTokens(usage.last_prompt_tokens) : '—'}
-                  </div>
-                </div>
               </div>
+              <div className="p-3.5 space-y-2.5">
+                <div className="grid grid-cols-2 gap-2 text-2xs">
+                  <div className="p-2 rounded-lg bg-surface2/40 border border-border/60">
+                    <div className="text-3xs text-muted-foreground">Context Window</div>
+                    <div className="font-semibold font-mono tabular-nums text-foreground mt-0.5">
+                      {fmtWindow(usage?.context_window_size)}
+                    </div>
+                  </div>
+                  <div className="p-2 rounded-lg bg-surface2/40 border border-border/60">
+                    <div className="text-3xs text-muted-foreground">Last Prompt</div>
+                    <div className="font-semibold font-mono tabular-nums text-foreground mt-0.5">
+                      {usage?.last_prompt_tokens ? fmtTokens(usage.last_prompt_tokens) : '—'}
+                    </div>
+                  </div>
+                </div>
 
-              <div className="grid grid-cols-2 gap-2 text-2xs">
-                <div className="p-2 rounded-lg bg-surface2/40 border border-border/60">
-                  <div className="text-3xs text-muted-foreground">Total Tokens</div>
-                  <div className="font-semibold font-mono tabular-nums text-foreground mt-0.5">
-                    {usage?.total_tokens ? fmtTokens(usage.total_tokens) : '—'}
+                <div className="grid grid-cols-2 gap-2 text-2xs">
+                  <div className="p-2 rounded-lg bg-surface2/40 border border-border/60">
+                    <div className="text-3xs text-muted-foreground">Total Tokens</div>
+                    <div className="font-semibold font-mono tabular-nums text-foreground mt-0.5">
+                      {usage?.total_tokens ? fmtTokens(usage.total_tokens) : '—'}
+                    </div>
                   </div>
-                </div>
-                <div className="p-2 rounded-lg bg-surface2/40 border border-border/60">
-                  <div className="text-3xs text-muted-foreground">Prompt / Comp</div>
-                  <div className="font-mono text-3xs tabular-nums text-muted-foreground mt-0.5 truncate">
-                    {usage?.total_prompt_tokens || usage?.total_completion_tokens
-                      ? `${fmtTokens(usage?.total_prompt_tokens)} / ${fmtTokens(usage?.total_completion_tokens)}`
-                      : '—'}
+                  <div className="p-2 rounded-lg bg-surface2/40 border border-border/60">
+                    <div className="text-3xs text-muted-foreground">Prompt / Comp</div>
+                    <div className="font-mono text-3xs tabular-nums text-muted-foreground mt-0.5 truncate">
+                      {usage?.total_prompt_tokens || usage?.total_completion_tokens
+                        ? `${fmtTokens(usage?.total_prompt_tokens)} / ${fmtTokens(usage?.total_completion_tokens)}`
+                        : '—'}
+                    </div>
                   </div>
                 </div>
               </div>
             </div>
-          </div>
+          )}
 
           {/* Cloud config management */}
           {isCloud && cloudConfig && (
@@ -651,25 +652,30 @@ export function AgentProfilePanel() {
             </div>
           )}
 
-          {/* Runtime, approvals, and bridge diagnostics */}
-          <div className="rounded-lg border overflow-hidden">
-            <div className="px-3.5 py-2.5 flex items-center gap-1.5">
+          <details
+            className="group overflow-hidden rounded-lg border border-border"
+            onToggle={(event) => {
+              if (event.currentTarget.open) void refreshDiagnostics();
+            }}
+          >
+            <summary className="flex cursor-pointer list-none items-center gap-2 px-3.5 py-2.5 [&::-webkit-details-marker]:hidden">
               <Activity className="size-3 text-foreground-muted" />
-              <span className="text-xs font-medium">Runtime & approvals</span>
-              <Hint label="Refresh diagnostics">
-                <button onClick={() => void refreshDiagnostics()} className="ml-auto text-muted-foreground hover:text-foreground">
-                  <RefreshCw className={cn('size-3', loadingDiagnostics && 'animate-spin')} />
-                </button>
-              </Hint>
-            </div>
-            <div className="divide-y">
+              <span className="flex-1 text-xs font-medium">Runtime &amp; approvals</span>
+              <ChevronRight className="size-3.5 text-muted-foreground transition-transform group-open:rotate-90" aria-hidden="true" />
+            </summary>
+            <div className="divide-y border-t border-border" aria-busy={loadingDiagnostics}>
               <div className="px-3.5 py-2.5 text-xs flex items-center justify-between gap-3">
                 <span className="text-muted-foreground">Bridge health</span>
-                {runtime ? (
+                <div className="flex items-center gap-2">
+                  {runtime ? (
                   <span className={cn('font-medium capitalize', runtime.healthStatus === 'healthy' ? 'text-status-success' : runtime.healthStatus === 'unhealthy' ? 'text-status-danger' : 'text-status-warning')}>
                     {runtime.processStatus} · {runtime.healthStatus}
                   </span>
-                ) : <span className="text-muted-foreground">No runtime report</span>}
+                  ) : <span className="text-muted-foreground">{loadingDiagnostics ? 'Loading…' : 'No runtime report'}</span>}
+                  <Button type="button" variant="ghost" mode="icon" size="sm" className="size-6" aria-label="Refresh diagnostics" onClick={() => void refreshDiagnostics()} disabled={loadingDiagnostics}>
+                    <RefreshCw className={cn('size-3', loadingDiagnostics && 'animate-spin')} />
+                  </Button>
+                </div>
               </div>
               {runtime?.lastError && <p className="px-3.5 py-2 text-2xs text-status-danger bg-surface2 break-words">{runtime.lastError}</p>}
               {approvals.map((approval) => (
@@ -687,9 +693,8 @@ export function AgentProfilePanel() {
                   <span className="break-all">{entry.message}</span>
                 </div>
               ))}
-              {!runtime && approvals.length === 0 && logs.length === 0 && <p className="px-3.5 py-3 text-xs text-muted-foreground">No bridge diagnostics yet.</p>}
             </div>
-          </div>
+          </details>
 
           {/* Installed Skills */}
           {(() => {
@@ -776,36 +781,43 @@ export function AgentProfilePanel() {
 
         {/* Footer actions */}
         <div className="px-3.5 py-3 border-t">
-          <div className="flex gap-2">
-            <button
+          <div className="flex flex-wrap items-center gap-2">
+            {!isCloud && !isOnline && (
+              <Button
+                type="button"
+                size="sm"
+                disabled={runtimeAction !== null || agent.status === 'launching'}
+                onClick={() => void handleRuntimeAction('connect')}
+              >
+                {runtimeAction === 'connect' || agent.status === 'launching' ? 'Starting…' : 'Reconnect'}
+              </Button>
+            )}
+            <Button
               type="button"
+              size="sm"
+              variant={isOnline ? 'primary' : 'ghost'}
               onClick={() => void openNewThread({ agentName: agent.agentName })}
-              className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-border bg-surface1 hover:bg-surface2 text-foreground transition-colors"
             >
               <Plus className="size-3" />
-              Start Chat
-            </button>
-            {!isCloud && !isOnline && (
-              <button type="button" disabled={runtimeAction !== null || agent.status === 'launching'}
-                onClick={() => void handleRuntimeAction('connect')} className="rounded-lg border px-2 py-2 text-xs disabled:opacity-50">
-                {runtimeAction === 'connect' || agent.status === 'launching' ? 'Starting…' : 'Reconnect'}
-              </button>
-            )}
+              {isOnline ? 'Start chat' : 'New draft'}
+            </Button>
             {isWorking && (
-              <button type="button" disabled={runtimeAction !== null}
-                onClick={() => void handleRuntimeAction('stop')} className="rounded-lg border px-2 py-2 text-xs disabled:opacity-50">
+              <Button type="button" size="sm" variant="outline" disabled={runtimeAction !== null} onClick={() => void handleRuntimeAction('stop')}>
                 Stop
-              </button>
+              </Button>
             )}
             <Hint label="Remove agent">
-              <button
+              <Button
                 type="button"
+                size="sm"
+                mode="icon"
+                variant="ghost"
                 aria-label="Remove agent"
                 onClick={() => setShowRemoveConfirm(true)}
-                className="flex items-center justify-center rounded-lg border border-border-accent px-3 py-2 text-status-danger hover:bg-surface3"
+                className="ms-auto hover:text-status-danger"
               >
                 <Trash2 className="size-3" />
-              </button>
+              </Button>
             </Hint>
             <ConfirmDialog
               open={showRemoveConfirm}

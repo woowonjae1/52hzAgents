@@ -1069,7 +1069,7 @@ export function PromptComposer({
                     </Button>
                   </DropdownMenuTrigger>
                 </Hint>
-                <DropdownMenuContent align="start" side="top" sideOffset={8} className="ai-elements-theme w-52 p-1">
+                <DropdownMenuContent align="start" side="top" sideOffset={8} className="w-52 p-1">
                   <DropdownMenuLabel className="px-2 py-1 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
                     Context
                   </DropdownMenuLabel>
@@ -1085,7 +1085,7 @@ export function PromptComposer({
                         </span>
                       )}
                     </DropdownMenuSubTrigger>
-                    <DropdownMenuSubContent className="ai-elements-theme w-56 p-1">
+                    <DropdownMenuSubContent className="w-56 p-1">
                       <DropdownMenuLabel className="px-2 py-1 text-[11px] font-semibold text-muted-foreground">
                         Project Workspace
                       </DropdownMenuLabel>
@@ -1131,7 +1131,7 @@ export function PromptComposer({
                           {profileId === 'review' ? 'Review' : 'Fix'}
                         </span>
                       </DropdownMenuSubTrigger>
-                      <DropdownMenuSubContent className="ai-elements-theme w-52 p-1">
+                      <DropdownMenuSubContent className="w-52 p-1">
                         <DropdownMenuLabel className="px-2 py-1 text-[11px] font-semibold text-muted-foreground">
                           Agent Permissions
                         </DropdownMenuLabel>

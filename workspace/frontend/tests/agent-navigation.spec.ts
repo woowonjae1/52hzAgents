@@ -25,6 +25,7 @@ test('Agent Team navigation and project selection reuse active sessions', async 
         agents: [
           { agent_name: 'claude-architect', agent_type: 'claude', role: 'Architect', status: 'online' },
           { agent_name: 'deepseek-coder', agent_type: 'deepseek', role: 'Coder', status: 'online' },
+          { agent_name: 'review-station', agent_type: 'opencode', role: 'Reviewer', status: 'offline' },
         ],
         channels: [
           {
@@ -50,10 +51,21 @@ test('Agent Team navigation and project selection reuse active sessions', async 
   });
 
   await page.route('**/v1/events*', async (route) => {
+    const isPlanning = new URL(route.request().url()).searchParams.get('channel') === 'session-1';
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ events: [] }),
+      body: JSON.stringify({
+        events: isPlanning ? [{
+          event_id: 'planning-approval',
+          target: 'channel/session-1',
+          source: 'claude-architect',
+          type: 'workspace.message',
+          timestamp: new Date().toISOString(),
+          payload: { sender_type: 'agent', sender_name: 'claude-architect', message_type: 'chat', content: 'May I run the tests?' },
+          metadata: { tool_approval_request: { approval_id: 'test-permission', tool: 'bash', args: { command: 'npm test' } } },
+        }] : [],
+      }),
     });
   });
 
@@ -81,10 +93,44 @@ test('Agent Team navigation and project selection reuse active sessions', async 
   const agentTeamHeading = page.locator('h1:has-text("Agent Team")');
   await expect(agentTeamHeading).toBeVisible();
 
-  await expect(page.getByRole('button', { name: 'Connect Agent', exact: true })).toBeVisible();
-  await page.getByRole('region', { name: 'Recent sessions' })
-    .getByRole('button', { name: /Architecture Planning/ }).first().click();
+  const roster = page.getByRole('region', { name: 'Agents', exact: true });
+  const connect = roster.getByRole('button', { name: 'Connect agent', exact: true });
+  await expect(connect).toHaveCount(1);
+  await expect(roster.getByRole('button', { name: 'review-station offline' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Recent sessions' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Activity', exact: true })).toHaveCount(0);
+  const attention = page.getByRole('region', { name: 'Needs your attention' });
+  await expect(attention.getByRole('button', { name: /Review claude-architect.* in Architecture Planning/ })).toBeVisible();
+  await expect(attention.getByRole('button', { name: 'Approve' })).toHaveCount(0);
+
+  await connect.click();
+  const dialog = page.getByRole('dialog', { name: 'Connect an agent' });
+  await expect(dialog.getByRole('button', { name: 'Connect OpenCode' })).toHaveCount(0);
+  let diagnosticsRequests = 0;
+  await page.route('**/v1/workspaces/*/agents/review-station/runtime', (route) => {
+    diagnosticsRequests += 1;
+    return route.fulfill({ json: { process_status: 'stopped', health_status: 'unknown' } });
+  });
+  await dialog.getByRole('button', { name: 'Manage OpenCode' }).click();
+  const profile = page.getByRole('dialog', { name: 'Agent Profile' });
+  await expect(profile.getByRole('heading', { name: 'review-station' })).toBeVisible();
+  expect(diagnosticsRequests).toBe(0);
+  await profile.getByText('Runtime & approvals', { exact: true }).click();
+  await expect(profile.getByText('stopped · unknown')).toBeVisible();
+  expect(diagnosticsRequests).toBe(1);
+  await page.route('**/v1/agents/review-station/launch?**', (route) => route.fulfill({
+    json: { agent_name: 'review-station', status: 'launching' },
+  }));
+  const reconnect = page.waitForRequest((request) =>
+    new URL(request.url()).pathname === '/v1/agents/review-station/launch' && request.method() === 'POST',
+  );
+  await profile.getByRole('button', { name: 'Reconnect', exact: true }).click();
+  await reconnect;
+  await profile.getByRole('button', { name: 'Close (Esc)' }).click();
+
+  await attention.getByRole('button', { name: /Review claude-architect.* in Architecture Planning/ }).click();
   await expect(page.getByRole('heading', { name: 'Architecture Planning' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Allow once' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Manage thread agents' })).toBeVisible();
 
   const destinations = page.getByRole('navigation', { name: 'Workbench destinations' });

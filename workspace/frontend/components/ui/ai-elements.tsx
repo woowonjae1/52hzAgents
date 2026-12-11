@@ -44,7 +44,7 @@ export function PromptInputGroup({ className, ...props }: ComponentProps<'div'>)
       data-slot="input-group"
       role="group"
       className={cn(
-        'relative flex w-full min-w-0 flex-col rounded-xl border border-input bg-background transition-[border-color,box-shadow] dark:bg-input/30',
+        'relative flex w-full min-w-0 flex-col rounded-xl border border-input bg-card transition-[border-color,box-shadow]',
         'has-[[data-slot=input-group-control]:focus-visible]:border-ring has-[[data-slot=input-group-control]:focus-visible]:ring-2 has-[[data-slot=input-group-control]:focus-visible]:ring-ring/30',
         className,
       )}

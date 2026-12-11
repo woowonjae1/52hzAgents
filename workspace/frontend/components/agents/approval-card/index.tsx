@@ -300,11 +300,7 @@ export function ApprovalCard({
                 {displayTitle}
               </ActionSwapRollText>
             </ApprovalItemTitle>
-            {questionMode && interactive ? (
-              <span className="shrink-0 text-xs tabular-nums text-muted-foreground/65">
-                {currentStep + 1}/{questions.length}
-              </span>
-            ) : (
+            {(!questionMode || !interactive) && (
               <span
                 className={cn(
                   "shrink-0 rounded-md px-1.5 py-0.5 text-2xs font-medium",
@@ -363,20 +359,21 @@ export function ApprovalCard({
 
             {questionMode ? (
               <ApprovalItemActions className="mt-3 gap-2">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Previous question"
-                  disabled={busy || currentStep === 0}
-                  onClick={() => setStep(currentStep - 1)}
-                  className="size-7"
-                >
-                  <ArrowLeft className="size-4" />
-                </Button>
-                <ProgressDots
-                  current={currentStep}
-                  ids={questions.map((item) => item.id)}
-                />
+                {questions.length > 1 && (
+                  <>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Previous question"
+                      disabled={busy || currentStep === 0}
+                      onClick={() => setStep(currentStep - 1)}
+                      className="size-7"
+                    >
+                      <ArrowLeft className="size-4" />
+                    </Button>
+                    <ProgressDots current={currentStep} ids={questions.map((item) => item.id)} />
+                  </>
+                )}
                 <Button
                   size={currentStep === questions.length - 1 ? "sm" : "icon"}
                   aria-label={
@@ -445,8 +442,8 @@ export function ApprovalCard({
                     const displayChoice = chosenOption?.label || chosenVal;
                     return (
                       <div key={q.id} className="flex flex-col gap-0.5">
-                        <span className="font-medium text-foreground-muted">{q.title}:</span>
-                        <div className="flex items-center gap-1.5 pl-2 text-foreground font-medium">
+                        {questions.length > 1 && <span className="font-medium text-foreground-muted">{q.title}</span>}
+                        <div className="flex items-center gap-1.5 text-foreground font-medium">
                           <Check className="size-3 text-status-success shrink-0" />
                           <span>{displayChoice || "No response recorded"}</span>
                         </div>

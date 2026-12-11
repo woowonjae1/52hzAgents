@@ -83,6 +83,7 @@ test('session workbench links each agent’s execution to its own diff', async (
     },
   };
   const requestedDiffs: { turnId: string | null; path: string | null }[] = [];
+  let workingTreeChanged = false;
 
   await page.addInitScript((sessionId) => {
     localStorage.setItem('workspace_layout_v1', JSON.stringify({ viewMode: 'threads' }));
@@ -118,7 +119,22 @@ test('session workbench links each agent’s execution to its own diff', async (
         }
         return route.fulfill({ json: { events: url.searchParams.get('channel') === 'another-task' ? [questionEvent] : [...events].reverse() } });
       case '/v1/git/status':
-        return route.fulfill({ json: { available: true, dir: 'C:/projects/demo', branch: 'main', files: [], additions: 0, deletions: 0 } });
+        return route.fulfill({ json: {
+          available: true,
+          dir: 'C:/projects/demo',
+          dir_name: 'demo',
+          branch: 'main',
+          ahead: 0,
+          behind: 0,
+          files: workingTreeChanged ? [{ path: 'src/validate.ts', status: 'M', staged: false, additions: 1, deletions: 0 }] : [],
+          additions: workingTreeChanged ? 1 : 0,
+          deletions: 0,
+        } });
+      case '/v1/git/fetch':
+        return route.fulfill({ json: { output: '' } });
+      case '/v1/git/commit':
+        workingTreeChanged = false;
+        return route.fulfill({ json: { status: 'ok' } });
       case '/v1/git/diff': {
         const path = url.searchParams.get('path');
         const turnId = url.searchParams.get('turn_id');
@@ -138,6 +154,23 @@ test('session workbench links each agent’s execution to its own diff', async (
   await expect(activity.getByRole('button', { name: 'codex Completed', exact: true })).toBeVisible();
   await expect(activity.getByRole('button', { name: 'opencode Awaiting approval', exact: true })).toBeVisible();
   await expect(activity.getByRole('button', { name: /Edit.*validate\.ts/ })).toBeVisible();
+
+  const gitTrigger = page.getByRole('button', { name: 'Git repository, main' });
+  await gitTrigger.click();
+  const repository = page.getByRole('dialog', { name: 'Git repository', exact: true });
+  await expect(repository.getByText('Working tree clean')).toBeVisible();
+  await expect(repository.getByRole('textbox', { name: 'Commit message' })).toHaveCount(0);
+  await expect(repository.getByRole('button', { name: 'Commit', exact: true })).toHaveCount(0);
+  await expect(repository.getByRole('button', { name: 'Push' })).toBeEnabled();
+
+  workingTreeChanged = true;
+  await repository.getByRole('button', { name: 'Fetch' }).click();
+  await expect(repository.getByRole('button', { name: 'View diff for src/validate.ts' })).toBeVisible();
+  await repository.getByRole('textbox', { name: 'Commit message' }).fill('Update validation');
+  const commitRequest = page.waitForRequest((request) => new URL(request.url()).pathname === '/v1/git/commit');
+  await repository.getByRole('button', { name: 'Commit', exact: true }).click();
+  expect((await commitRequest).postDataJSON()).toEqual({ message: 'Update validation', auto_stage: true });
+  await expect(repository).toBeHidden();
 
   await activity.getByRole('button', { name: 'codex Completed', exact: true }).click();
   await activity.getByRole('button', { name: 'Open diff for src/validate.ts', exact: true }).click();

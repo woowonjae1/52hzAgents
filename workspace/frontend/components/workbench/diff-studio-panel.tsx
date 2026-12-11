@@ -212,9 +212,13 @@ export function DiffStudioPanel() {
             <span className="truncate max-w-[120px]">{gitStatus.branch || 'HEAD'}</span>
           </div>
 
-          <span className="text-3xs px-1.5 py-0.2 rounded-full bg-surface2 font-mono text-foreground-muted border border-border/60">
-            +{gitStatus.additions} -{gitStatus.deletions}
-          </span>
+          {(gitStatus.additions > 0 || gitStatus.deletions > 0) && (
+            <span className="font-mono text-xs">
+              <span className="text-diff-addition">+{gitStatus.additions}</span>
+              {' '}
+              <span className="text-diff-deletion">−{gitStatus.deletions}</span>
+            </span>
+          )}
 
           {totalReviewComments > 0 && (
             <span className="inline-flex items-center gap-1 text-3xs px-1.5 py-0.2 rounded-full bg-primary/15 font-mono text-primary font-semibold border border-primary/30">
@@ -237,7 +241,7 @@ export function DiffStudioPanel() {
             )}
           >
             <GitCommit className="size-3" />
-            <span>{panelMode === 'git' ? 'View Diff' : 'Git Commit'}</span>
+            <span>{panelMode === 'git' ? 'Back to Diff' : 'Repository'}</span>
           </button>
 
           {panelMode === 'diff' && files.length > 0 && (
@@ -295,16 +299,6 @@ export function DiffStudioPanel() {
         <div className="flex flex-col items-center justify-center flex-1 p-6 text-center text-muted-foreground select-none">
           <CheckCircle2 className="size-8 text-status-success mb-2.5 opacity-80" />
           <p className="text-xs font-semibold text-foreground">Working Tree Clean</p>
-          <p className="text-3xs mt-1 max-w-xs text-foreground-extra-muted">
-            All agent changes have been committed or no pending modifications exist.
-          </p>
-          <button
-            type="button"
-            onClick={() => setPanelMode('git')}
-            className="mt-3 px-3 py-1.5 rounded-lg bg-surface2 hover:bg-surface3 text-foreground text-2xs font-medium border border-border/80 transition-colors cursor-pointer"
-          >
-            Open Git & Sync Panel
-          </button>
         </div>
       ) : (
         <div className="flex flex-1 min-h-0 overflow-hidden">

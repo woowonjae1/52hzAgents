@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { DEFAULT_MARK_COLOR, MARK_COLOR_CSS_VAR } from '@/lib/mark-color-store';
 import { cn } from '@/lib/utils';
 
 /**
@@ -23,7 +24,7 @@ import { cn } from '@/lib/utils';
  * letting both ends move is how a mark ends up with an invisible one.
  */
 
-const BODY = 'var(--signal-mark-body, #1C6EA4)';
+const BODY = `var(${MARK_COLOR_CSS_VAR}, ${DEFAULT_MARK_COLOR})`;
 const FEATURE = '#0B1013';
 
 const BODY_PATH =

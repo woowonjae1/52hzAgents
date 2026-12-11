@@ -53,8 +53,8 @@ const TITLEBAR_HEIGHT = 40;
 
 // Backgrounds match --background in the renderer's globals.css.
 const WINDOW_COLORS = {
-  light: { background: '#fafafa', text: '#18181b', muted: '#52525b' },
-  dark: { background: '#09090b', text: '#f4f4f5', muted: '#a1a1aa' },
+  light: { background: '#edf3f7', text: '#0f1f2e', muted: '#435b6d' },
+  dark: { background: '#0f1f2e', text: '#edf3f7', muted: '#a3bed0' },
 };
 const THEME_STATE_FILE = path.join(app.getPath('userData'), 'theme-state.json');
 

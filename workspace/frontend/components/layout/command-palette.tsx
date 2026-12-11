@@ -25,7 +25,6 @@ import {
   Settings,
   CornerDownLeft,
   X,
-  Sparkles,
   FileText,
   FileCode,
   Keyboard,
@@ -52,7 +51,7 @@ import { Kbd } from '@/components/ui/kbd';
 import { shortcutKeys } from '@/lib/shortcuts';
 import { SHORTCUTS_EVENT } from './global-shortcuts';
 import { ERROR_LOG_EVENT } from './error-log-dialog';
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { VisuallyHidden } from 'radix-ui';
 import { isComposing } from '@/lib/ime';
 
@@ -94,15 +93,6 @@ function getProjectInitials(name: string): string {
     return (words[0].charAt(0) + words[1].charAt(0)).toUpperCase();
   }
   return clean.slice(0, 2).toUpperCase() || 'PR';
-}
-
-function getDeterministicHsl(str: string): string {
-  let hash = 0;
-  for (let i = 0; i < str.length; i++) {
-    hash = str.charCodeAt(i) + ((hash << 5) - hash);
-  }
-  const h = Math.abs(hash) % 360;
-  return `hsl(${h}, 65%, 52%)`;
 }
 
 /**
@@ -246,8 +236,7 @@ export function CommandPalette() {
       {
         id: 'project-open-folder',
         category: 'Projects',
-        title: 'Open Local Folder / Repository...',
-        subtitle: 'Browse machine directories via native file picker',
+        title: 'Open folder',
         icon: <Plus className="size-4 text-primary" />,
         action: async () => {
           const dir = await browseForFolder();
@@ -268,13 +257,7 @@ export function CommandPalette() {
           title: name,
           subtitle: `${path}${count > 0 ? ` • ${count} sessions` : ''}`,
           icon: (
-            <div
-              className="size-4 rounded-md flex items-center justify-center font-mono text-3xs font-bold"
-              style={{
-                color: getDeterministicHsl(name),
-                backgroundColor: `color-mix(in srgb, ${getDeterministicHsl(name)} 20%, transparent)`,
-              }}
-            >
+            <div className="size-4 rounded-md flex items-center justify-center bg-selection font-mono text-3xs font-bold text-selection-foreground">
               {getProjectInitials(name)}
             </div>
           ),
@@ -295,11 +278,11 @@ export function CommandPalette() {
       {
         id: 'git-status-branch',
         category: 'Git',
-        title: gitStatus?.branch ? `Current Branch: ${gitStatus.branch}` : 'Git: Check Status',
+        title: gitStatus?.branch ? `Branch · ${gitStatus.branch}` : 'Repository status',
         subtitle: gitStatus
           ? `${stagedCount} staged, ${unstagedCount} unstaged (+${gitStatus.additions} -${gitStatus.deletions})`
-          : 'Inspect repository status in active thread',
-        icon: <GitBranch className="size-4 text-emerald-500" />,
+          : undefined,
+        icon: <GitBranch className="size-4" />,
         action: () => {
           setActiveRightTab('diff');
           refreshGit();
@@ -308,8 +291,8 @@ export function CommandPalette() {
       {
         id: 'git-pull',
         category: 'Git',
-        title: 'Git: Pull Latest Changes',
-        subtitle: 'Fetch and integrate remote changes (git pull)',
+        title: 'Pull changes',
+        subtitle: 'Fast-forward only',
         icon: <Download className="size-4 text-foreground-muted" />,
         action: async () => {
           if (!activeSession) {
@@ -329,8 +312,7 @@ export function CommandPalette() {
       {
         id: 'git-push',
         category: 'Git',
-        title: 'Git: Push Local Commits',
-        subtitle: 'Push local branch commits to remote repository (git push)',
+        title: 'Push commits',
         icon: <Upload className="size-4 text-foreground-muted" />,
         action: async () => {
           if (!activeSession) {
@@ -350,8 +332,7 @@ export function CommandPalette() {
       {
         id: 'git-diff-studio',
         category: 'Git',
-        title: 'Git: Open Diff & Review Studio',
-        subtitle: 'Review staged/unstaged changes and inspect line-by-line diffs',
+        title: 'Open Diff',
         icon: <FileDiff className="size-4 text-foreground-muted" />,
         action: () => setActiveRightTab('diff'),
       },
@@ -362,8 +343,7 @@ export function CommandPalette() {
       {
         id: 'nav-home',
         category: 'Navigation',
-        title: 'Agent Team & Overview',
-        subtitle: 'Manage and connect agents',
+        title: 'Agent Team',
         icon: <House className="size-4 text-foreground-muted" />,
         shortcut: ['G', 'H'],
         action: () => {
@@ -374,8 +354,7 @@ export function CommandPalette() {
       {
         id: 'nav-threads',
         category: 'Navigation',
-        title: 'Threads & Conversations',
-        subtitle: 'Switch to chat and multi-agent channels',
+        title: 'Sessions',
         icon: <MessageSquare className="size-4 text-foreground-muted" />,
         shortcut: ['G', 'T'],
         action: () => setViewMode('threads'),
@@ -387,8 +366,7 @@ export function CommandPalette() {
       {
         id: 'act-new-chat',
         category: 'Actions',
-        title: 'New Chat Session',
-        subtitle: 'Open a new chat draft',
+        title: 'New session',
         icon: <Plus className="size-4 text-foreground-muted" />,
         shortcut: ['C'],
         action: () => void openNewThread(),
@@ -396,32 +374,28 @@ export function CommandPalette() {
       {
         id: 'act-diff-studio',
         category: 'Actions',
-        title: 'Toggle Diff Studio Panel',
-        subtitle: 'Inspect file diffs and git synchronization',
+        title: activeRightTab === 'diff' ? 'Close Diff' : 'Show Diff',
         icon: <FileDiff className="size-4 text-foreground-muted" />,
         action: () => setActiveRightTab(activeRightTab === 'diff' ? null : 'diff'),
       },
       {
         id: 'act-terminal',
         category: 'Actions',
-        title: 'Toggle Terminal Panel',
-        subtitle: 'Open integrated shell drawer',
+        title: activeRightTab === 'terminal' ? 'Close Terminal' : 'Show Terminal',
         icon: <Globe className="size-4 text-foreground-muted" />,
         action: () => setActiveRightTab(activeRightTab === 'terminal' ? null : 'terminal'),
       },
       {
         id: 'act-theme',
         category: 'Actions',
-        title: `Switch Theme to ${resolvedTheme === 'light' ? 'Dark' : 'Light'}`,
-        subtitle: 'Toggle between light and dark theme',
+        title: `Switch to ${resolvedTheme === 'light' ? 'dark' : 'light'} theme`,
         icon: resolvedTheme !== 'light' ? <Sun className="size-4 text-foreground-muted" /> : <Moon className="size-4 text-foreground-muted" />,
         action: toggleTheme,
       },
       {
         id: 'act-sidebar',
         category: 'Actions',
-        title: 'Toggle Left Sidebar',
-        subtitle: 'Collapse or restore project session navigation',
+        title: 'Toggle sidebar',
         icon: <PanelLeft className="size-4 text-foreground-muted" />,
         shortcut: ['Ctrl', 'B'],
         action: () => sidebarToggle(),
@@ -430,7 +404,6 @@ export function CommandPalette() {
         id: 'act-settings',
         category: 'Actions',
         title: 'Open Settings',
-        subtitle: 'Configure workspace and agents',
         icon: <Settings className="size-4 text-foreground-muted" />,
         action: () => openSettings(),
       },
@@ -460,25 +433,22 @@ export function CommandPalette() {
       {
         id: 'page-trigger-projects',
         category: 'Projects',
-        title: 'Switch Project / Repository...',
-        subtitle: `Browse ${projectItems.length - 1} open repositories and project folders`,
-        icon: <FolderGit2 className="size-4 text-indigo-400" />,
+        title: 'Switch project',
+        icon: <FolderGit2 className="size-4 text-primary" />,
         pageTarget: 'projects',
       },
       {
         id: 'page-trigger-git',
         category: 'Git',
-        title: 'Git Commands & Remote Synchronization...',
-        subtitle: 'Pull, push, branch inspection and code rollback',
-        icon: <GitBranch className="size-4 text-emerald-400" />,
+        title: 'Git commands',
+        icon: <GitBranch className="size-4" />,
         pageTarget: 'git',
       },
       {
         id: 'page-trigger-sessions',
         category: 'Sessions',
-        title: 'Browse All Sessions & Channels...',
-        subtitle: `Search through ${sessions.length} historical and active sessions`,
-        icon: <MessageSquare className="size-4 text-cyan-400" />,
+        title: 'Browse sessions',
+        icon: <MessageSquare className="size-4" />,
         pageTarget: 'sessions',
       },
     ];
@@ -611,7 +581,7 @@ export function CommandPalette() {
         showCloseButton={false}
         className={cn(
           'p-0 gap-0 max-w-2xl top-[12%] translate-y-0 overflow-hidden',
-          'bg-surface1/95 dark:bg-[#111318]/95 backdrop-blur-2xl border border-border shadow-2xl rounded-2xl'
+          'bg-popover border border-border shadow-xl rounded-xl'
         )}
         onOpenAutoFocus={(e) => {
           e.preventDefault();
@@ -621,9 +591,10 @@ export function CommandPalette() {
         <VisuallyHidden.Root asChild>
           <DialogTitle>Command Palette</DialogTitle>
         </VisuallyHidden.Root>
+        <DialogDescription className="sr-only">Search for a command, project, branch, or session.</DialogDescription>
 
         {/* ── Search Input Row ── */}
-        <div className="flex items-center gap-2.5 px-4 py-3 border-b border-border-chrome bg-surface1/60 dark:bg-[#111318]/60">
+        <div className="flex items-center gap-2.5 border-b border-border px-4 py-3">
           {pageStack.length > 1 ? (
             <button
               type="button"
@@ -647,14 +618,11 @@ export function CommandPalette() {
               setSelectedIndex(0);
             }}
             onKeyDown={handleKeyDown}
-            placeholder={
-              pageStack.length > 1
-                ? `Search in ${pageTitle.toLowerCase()}... (Backspace to go back)`
-                : 'Type a command, project, branch or session...'
-            }
+            placeholder={pageStack.length > 1 ? `Search ${pageTitle.toLowerCase()}…` : 'Search commands, projects, sessions…'}
             role="combobox"
             aria-expanded
             aria-controls="command-palette-list"
+            aria-activedescendant={filtered[selectedIndex] ? `command-palette-option-${selectedIndex}` : undefined}
             aria-autocomplete="list"
             className="flex-1 text-sm bg-transparent text-foreground placeholder:text-foreground-extra-muted focus:outline-none"
           />
@@ -663,6 +631,7 @@ export function CommandPalette() {
             <button
               type="button"
               onClick={() => setQuery('')}
+              aria-label="Clear search"
               className="p-1 rounded text-foreground-extra-muted hover:text-foreground"
             >
               <X className="size-3.5" />
@@ -676,21 +645,22 @@ export function CommandPalette() {
 
         {/* ── Category Filter Tabs ── */}
         {pageStack.length === 1 && (
-          <div className="flex items-center gap-1.5 px-3 py-1.5 border-b border-border/40 bg-surface2/30 overflow-x-auto no-scrollbar">
+          <div className="flex items-center gap-1 px-3 py-1.5 border-b border-border overflow-x-auto no-scrollbar">
             {categories.map((cat) => {
               const isActive = activeCategory === cat;
               return (
                 <button
                   key={cat}
                   type="button"
+                  aria-pressed={isActive}
                   onClick={() => {
                     setActiveCategory(cat);
                     setSelectedIndex(0);
                   }}
                   className={cn(
-                    'px-2.5 py-0.5 rounded-md text-3xs font-medium transition-all shrink-0 cursor-pointer select-none',
+                    'rounded-md px-2 py-1 text-xs font-medium transition-colors shrink-0 cursor-pointer select-none',
                     isActive
-                      ? 'bg-primary/20 text-primary border border-primary/40 font-semibold shadow-2xs'
+                      ? 'bg-selection text-selection-foreground'
                       : 'text-foreground-muted hover:text-foreground hover:bg-surface3/60'
                   )}
                 >
@@ -707,7 +677,7 @@ export function CommandPalette() {
           id="command-palette-list"
           role="listbox"
           aria-label="Commands"
-          className="max-h-[380px] overflow-y-auto p-2 space-y-1 select-none"
+          className="max-h-[min(380px,50dvh)] overflow-y-auto p-1.5 select-none"
         >
           {filtered.length === 0 ? (
             <div className="py-12 text-center text-xs text-foreground-extra-muted">
@@ -721,6 +691,7 @@ export function CommandPalette() {
               return (
                 <div
                   key={item.id}
+                  id={`command-palette-option-${idx}`}
                   role="option"
                   aria-selected={isSelected}
                   data-palette-row
@@ -728,14 +699,14 @@ export function CommandPalette() {
                   onClick={() => execute(item)}
                   onMouseEnter={() => setSelectedIndex(idx)}
                   className={cn(
-                    'group flex items-center justify-between px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer select-none',
+                    'group flex items-center justify-between rounded-lg px-2.5 py-2 text-xs transition-colors cursor-pointer select-none',
                     isSelected
-                      ? 'bg-surface2 dark:bg-[#1b1f2b] text-foreground border border-border/80 shadow-xs'
+                      ? 'bg-selection text-selection-foreground'
                       : 'text-foreground-muted hover:bg-surface2/60'
                   )}
                 >
                   <div className="flex items-center gap-3 min-w-0 flex-1">
-                    <div className="p-1.5 rounded-lg bg-surface3 border border-border/60 shrink-0">
+                    <div className="grid size-5 shrink-0 place-items-center text-muted-foreground">
                       {item.icon}
                     </div>
                     <div className="min-w-0 flex-1">
@@ -743,19 +714,19 @@ export function CommandPalette() {
                         <p
                           className={cn(
                             'font-medium truncate',
-                            isSelected ? 'text-foreground font-semibold' : 'text-foreground-muted'
+                          isSelected ? 'text-selection-foreground font-semibold' : 'text-foreground'
                           )}
                         >
                           {item.title}
                         </p>
                         {item.badge && (
-                          <span className="text-3xs px-1.5 py-0.2 rounded-full font-mono bg-primary/20 text-primary border border-primary/30">
+                          <span className="shrink-0 text-2xs text-muted-foreground">
                             {item.badge}
                           </span>
                         )}
                       </div>
                       {item.subtitle && (
-                        <p className="text-3xs text-foreground-extra-muted truncate mt-0.5">
+                        <p className="mt-0.5 truncate text-2xs text-muted-foreground">
                           {item.subtitle}
                         </p>
                       )}
@@ -771,17 +742,10 @@ export function CommandPalette() {
                         ))}
                       </div>
                     ) : isNavPage ? (
-                      <div className="flex items-center gap-1 text-foreground-muted text-3xs font-medium">
-                        <span>Browse</span>
-                        <ArrowRight className="size-3" />
-                      </div>
-                    ) : (
-                      <span className="text-3xs text-foreground-extra-muted px-1.5 py-0.5 rounded bg-surface3 border border-border/60">
-                        {item.category}
-                      </span>
-                    )}
-
-                    {isSelected && <CornerDownLeft className="size-3 text-foreground-extra-muted" />}
+                      <ArrowRight className="size-3.5 text-muted-foreground" />
+                    ) : isSelected ? (
+                      <CornerDownLeft className="size-3.5 text-muted-foreground" />
+                    ) : null}
                   </div>
                 </div>
               );
@@ -790,8 +754,8 @@ export function CommandPalette() {
         </div>
 
         {/* ── Footer ── */}
-        <div className="flex items-center justify-between px-4 py-2 bg-surface2/60 border-t border-border-chrome text-3xs text-foreground-extra-muted font-medium">
-          <div className="flex items-center gap-3">
+        <div className="border-t border-border px-4 py-2 text-2xs text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span className="flex items-center gap-1">
               <Kbd>↑</Kbd>
               <Kbd>↓</Kbd>
@@ -803,7 +767,7 @@ export function CommandPalette() {
             </span>
             <span className="flex items-center gap-1">
               <Kbd>Tab</Kbd>
-              Switch Tab
+              Filter
             </span>
             {pageStack.length > 1 && (
               <span className="flex items-center gap-1">
@@ -811,10 +775,6 @@ export function CommandPalette() {
                 Back
               </span>
             )}
-          </div>
-          <div className="flex items-center gap-1.5">
-            <Sparkles className="size-3 text-primary" />
-            <span className="font-mono">52hz Omni CommandBar</span>
           </div>
         </div>
       </DialogContent>

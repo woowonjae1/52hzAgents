@@ -19,6 +19,7 @@ import {
   DownloadCloud,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
 import { Hint } from '@/components/ui/hint';
 import { toast } from '@/lib/toast';
 import { workspaceApi } from '@/lib/api';
@@ -177,10 +178,10 @@ export function GitPanel({
   return (
     <div className={cn('flex flex-col h-full bg-surface0 overflow-y-auto select-none', className)}>
       {/* Branch & Sync Card (ported from cdesktop RepoCard) */}
-      <div className="p-3.5 border-b border-border bg-surface1/60 space-y-3">
+      <div className="space-y-2 border-b border-border px-3.5 py-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="flex size-7 items-center justify-center rounded-lg bg-primary/10 text-primary">
+            <span className="flex size-7 items-center justify-center text-primary">
               <GitBranch className="size-4" />
             </span>
             <div className="min-w-0">
@@ -194,9 +195,10 @@ export function GitPanel({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            <Hint label="Sync & Refresh Git status">
+            <Hint label="Refresh Git status">
               <button
                 type="button"
+                aria-label="Refresh Git status"
                 onClick={handleManualRefresh}
                 disabled={isRefreshing}
                 className="p-1.5 rounded-md hover:bg-surface2 text-foreground-muted hover:text-foreground transition-colors cursor-pointer"
@@ -207,106 +209,95 @@ export function GitPanel({
           </div>
         </div>
 
-        {/* Sync Stats Bar */}
-        <div className="flex items-center justify-between p-2 rounded-lg bg-surface2/70 border border-border/60 text-2xs">
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-1 text-foreground-muted" title="Commits ahead of remote">
-              <ArrowUp className="size-3 text-status-success" />
-              <span className="font-mono text-foreground">{gitStatus.ahead ?? 0}</span>
-              <span className="text-3xs text-foreground-extra-muted">ahead</span>
-            </div>
-            <div className="flex items-center gap-1 text-foreground-muted" title="Commits behind remote">
-              <ArrowDown className="size-3 text-status-warning" />
-              <span className="font-mono text-foreground">{gitStatus.behind ?? 0}</span>
-              <span className="text-3xs text-foreground-extra-muted">behind</span>
-            </div>
+        {(gitStatus.ahead > 0 || gitStatus.behind > 0) && (
+          <div className="flex gap-3 px-1 text-xs text-muted-foreground">
+            {gitStatus.ahead > 0 && (
+              <span className="flex items-center gap-1">
+                <ArrowUp className="size-3 text-status-success" />
+                <span className="font-mono tabular-nums">{gitStatus.ahead}</span> ahead
+              </span>
+            )}
+            {gitStatus.behind > 0 && (
+              <span className="flex items-center gap-1">
+                <ArrowDown className="size-3 text-status-warning" />
+                <span className="font-mono tabular-nums">{gitStatus.behind}</span> behind
+              </span>
+            )}
           </div>
-
-          <div className="flex items-center gap-1 font-mono text-3xs">
-            <span className="text-diff-addition">+{gitStatus.additions}</span>
-            <span className="text-foreground-extra-muted">/</span>
-            <span className="text-diff-deletion">-{gitStatus.deletions}</span>
-          </div>
-        </div>
+        )}
 
         {/* Quick Sync Remote Buttons */}
-        <div className="grid grid-cols-2 gap-2">
-          <button
+        <div className="flex items-center gap-1">
+          <Button
             type="button"
+            size="sm"
+            variant="ghost"
             onClick={handlePull}
-            disabled={isPulling}
-            className="flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md bg-surface2 hover:bg-surface3 text-foreground text-2xs font-medium border border-border/60 transition-colors cursor-pointer disabled:opacity-50"
+            disabled={!channelId || isPulling || isPushing || isCommitting}
           >
             {isPulling ? <Loader2 className="size-3 animate-spin" /> : <DownloadCloud className="size-3" />}
-            <span>Pull Remote</span>
-          </button>
-          <button
+            Pull
+          </Button>
+          <Button
             type="button"
+            size="sm"
+            variant="ghost"
             onClick={handlePushOnly}
-            disabled={isPushing}
-            className="flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md bg-surface2 hover:bg-surface3 text-foreground text-2xs font-medium border border-border/60 transition-colors cursor-pointer disabled:opacity-50"
+            disabled={!channelId || isPulling || isPushing || isCommitting}
           >
             {isPushing ? <Loader2 className="size-3 animate-spin" /> : <UploadCloud className="size-3" />}
-            <span>Push Remote</span>
-          </button>
+            Push
+          </Button>
         </div>
       </div>
 
-      {/* Commit Composer Section */}
-      <div className="p-3.5 border-b border-border bg-surface0 space-y-2.5">
-        <div className="flex items-center justify-between">
-          <span className="text-2xs font-semibold text-foreground uppercase tracking-wider">
-            Commit Changes
-          </span>
-          <label className="flex items-center gap-1.5 text-3xs text-foreground-muted cursor-pointer">
-            <input
-              type="checkbox"
-              checked={autoStage}
-              onChange={(e) => setAutoStage(e.target.checked)}
-              className="rounded border-border accent-primary size-3 cursor-pointer"
-            />
-            <span>Auto-stage all</span>
-          </label>
+      {files.length > 0 && (
+        <div className="space-y-2.5 border-b border-border p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label htmlFor="studio-commit-message" className="text-xs font-medium">Commit message</label>
+            <label className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
+              <input
+                type="checkbox"
+                checked={autoStage}
+                onChange={(event) => setAutoStage(event.target.checked)}
+                className="size-3 accent-primary"
+              />
+              Auto-stage all
+            </label>
+          </div>
+
+          <textarea
+            id="studio-commit-message"
+            rows={2}
+            value={commitMessage}
+            onChange={(event) => setCommitMessage(event.target.value)}
+            placeholder="Summarize the changes"
+            className="block w-full resize-y rounded-md border border-input bg-background px-2.5 py-2 text-sm outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+          />
+
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => handleCommit(true)}
+              disabled={!channelId || isCommitting || isPushing || isPulling || !commitMessage.trim()}
+            >
+              {isPushing ? <Loader2 className="size-3 animate-spin" /> : <UploadCloud className="size-3" />}
+              Commit &amp; push
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => handleCommit(false)}
+              disabled={!channelId || isCommitting || isPushing || isPulling || !commitMessage.trim()}
+            >
+              {isCommitting && !isPushing ? <Loader2 className="size-3 animate-spin" /> : <GitCommit className="size-3" />}
+              Commit
+            </Button>
+          </div>
         </div>
-
-        <textarea
-          rows={3}
-          value={commitMessage}
-          onChange={(e) => setCommitMessage(e.target.value)}
-          placeholder="Write a clear commit message (e.g. feat: implement proofreading review)"
-          className="w-full p-2 text-2xs font-mono rounded-lg bg-surface1 text-foreground placeholder:text-foreground-extra-muted border border-border/80 focus:border-primary/60 outline-hidden resize-none leading-relaxed"
-        />
-
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={() => handleCommit(false)}
-            disabled={isCommitting || isPushing || !commitMessage.trim()}
-            className="flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface2 hover:bg-surface3 text-foreground text-2xs font-medium border border-border/80 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {isCommitting && !isPushing ? (
-              <Loader2 className="size-3 animate-spin" />
-            ) : (
-              <GitCommit className="size-3" />
-            )}
-            <span>Commit</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleCommit(true)}
-            disabled={isCommitting || isPushing || !commitMessage.trim()}
-            className="flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-2xs font-medium shadow-xs transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {isPushing ? (
-              <Loader2 className="size-3 animate-spin" />
-            ) : (
-              <UploadCloud className="size-3" />
-            )}
-            <span>Commit & Push</span>
-          </button>
-        </div>
-      </div>
+      )}
 
       {/* Changes & Staging Overview */}
       <div className="flex-1 p-3.5 space-y-4">
@@ -356,27 +347,19 @@ export function GitPanel({
         )}
 
         {/* Unstaged files */}
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between">
-            <span className="text-3xs font-semibold text-foreground-muted uppercase tracking-wider">
-              Working Changes ({unstagedFiles.length})
-            </span>
-            {unstagedFiles.length > 0 && (
-              <button
-                type="button"
-                onClick={handleStageAll}
-                className="text-3xs text-primary hover:text-primary-hover font-medium cursor-pointer transition-colors"
-              >
-                Stage All
-              </button>
-            )}
-          </div>
-
-          {unstagedFiles.length === 0 ? (
-            <div className="py-4 text-center text-3xs text-foreground-extra-muted">
-              Working tree clean
+        {files.length === 0 && (
+          <p className="flex items-center gap-2 text-xs text-muted-foreground">
+            <CheckCircle2 className="size-3.5 text-status-success" aria-hidden="true" />
+            Working tree clean
+          </p>
+        )}
+        {unstagedFiles.length > 0 && (
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-muted-foreground">Unstaged ({unstagedFiles.length})</span>
+              <Button type="button" variant="ghost" size="sm" onClick={handleStageAll}>Stage all</Button>
             </div>
-          ) : (
+
             <div className="space-y-1">
               {unstagedFiles.map((f) => (
                 <div
@@ -406,8 +389,8 @@ export function GitPanel({
                 </div>
               ))}
             </div>
-          )}
-        </div>
+          </div>
+        )}
       </div>
     </div>
   );

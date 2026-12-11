@@ -6,7 +6,7 @@
  * - Multi-tab terminal session manager (Tabs: Bash, Dev Server, Git, + New Tab).
  * - Interactive shell prompt with command history (Up / Down), output logging, auto-scroll.
  * - Built-in workspace commands (git status, npm test, ls, clear, help) and connector integration.
- * - Precision Obsidian dark terminal styling with ANSI-highlighted logs.
+ * - Terminal colors follow the workspace theme.
  */
 
 import * as React from 'react';
@@ -231,9 +231,9 @@ export function TerminalPanel() {
   );
 
   return (
-    <div className="flex flex-col h-full min-h-0 bg-[#0a0b0e] text-[#c9d1d9] font-mono select-text">
+    <div className="flex flex-col h-full min-h-0 bg-terminal-background text-terminal-foreground font-mono select-text">
       {/* ── Terminal Header & Tabs Bar ── */}
-      <div className="flex items-center justify-between px-2 py-1.5 bg-[#111318] border-b border-[#21262d] shrink-0 select-none">
+      <div className="flex items-center justify-between px-2 py-1.5 bg-surface1 border-b border-border shrink-0 select-none">
         {/* Left Tabs */}
         <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
           {tabs.map((tab) => {
@@ -246,19 +246,19 @@ export function TerminalPanel() {
                 className={cn(
                   'group flex items-center gap-1.5 px-2.5 py-1 rounded-md text-2xs transition-all cursor-pointer',
                   isActive
-                    ? 'bg-[#1c2128] text-white font-semibold border border-[#30363d] shadow-2xs'
-                    : 'text-[#8b949e] hover:text-[#c9d1d9] hover:bg-[#161b22]'
+                    ? 'bg-selection text-selection-foreground font-semibold border border-selection-border shadow-2xs'
+                    : 'text-muted-foreground hover:text-terminal-foreground hover:bg-surface3'
                 )}
               >
-                <TerminalIcon className="size-3 text-[#58a6ff] shrink-0" />
+                <TerminalIcon className="size-3 text-primary shrink-0" />
                 <span className="truncate max-w-[120px]">{tab.name}</span>
                 {tab.isRunning && (
-                  <span className="size-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                  <span className="size-1.5 rounded-full bg-status-success animate-pulse shrink-0" />
                 )}
                 {tabs.length > 1 && (
                   <span
                     onClick={(e) => handleCloseTab(tab.id, e)}
-                    className="opacity-0 group-hover:opacity-100 p-0.5 rounded hover:bg-[#30363d] text-[#8b949e] hover:text-white transition-opacity ml-1"
+                    className="opacity-0 group-hover:opacity-100 p-0.5 rounded hover:bg-surface3 text-muted-foreground hover:text-foreground transition-opacity ml-1"
                   >
                     <X className="size-2.5" />
                   </span>
@@ -272,7 +272,7 @@ export function TerminalPanel() {
             <button
               type="button"
               onClick={handleCreateTab}
-              className="size-6 rounded-md hover:bg-[#161b22] text-[#8b949e] hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+              className="size-6 rounded-md hover:bg-surface3 text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors cursor-pointer"
             >
               <Plus className="size-3.5" />
             </button>
@@ -285,7 +285,7 @@ export function TerminalPanel() {
             <button
               type="button"
               onClick={handleClear}
-              className="size-6 rounded-md hover:bg-[#161b22] text-[#8b949e] hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+              className="size-6 rounded-md hover:bg-surface3 text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors cursor-pointer"
             >
               <Trash2 className="size-3.5" />
             </button>
@@ -294,9 +294,9 @@ export function TerminalPanel() {
             <button
               type="button"
               onClick={handleCopy}
-              className="size-6 rounded-md hover:bg-[#161b22] text-[#8b949e] hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+              className="size-6 rounded-md hover:bg-surface3 text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors cursor-pointer"
             >
-              {copied ? <Check className="size-3.5 text-emerald-400" /> : <Copy className="size-3.5" />}
+              {copied ? <Check className="size-3.5 text-status-success" /> : <Copy className="size-3.5" />}
             </button>
           </Hint>
         </div>
@@ -311,33 +311,33 @@ export function TerminalPanel() {
           if (entry.type === 'input') {
             return (
               <div key={idx} className="flex items-start gap-2 text-foreground">
-                <span className="text-emerald-400 font-bold shrink-0">52hz</span>
-                <span className="text-[#8b949e] shrink-0">:</span>
-                <span className="text-cyan-400 shrink-0 font-medium truncate max-w-[150px]">
+                <span className="text-status-success font-bold shrink-0">52hz</span>
+                <span className="text-muted-foreground shrink-0">:</span>
+                <span className="text-terminal-cyan shrink-0 font-medium truncate max-w-[150px]">
                   ~/{projectFolder}
                 </span>
-                <span className="text-[#8b949e] shrink-0">$</span>
-                <span className="text-white font-semibold select-text break-all">{entry.text}</span>
+                <span className="text-muted-foreground shrink-0">$</span>
+                <span className="text-foreground font-semibold select-text break-all">{entry.text}</span>
               </div>
             );
           }
           if (entry.type === 'system') {
             return (
-              <div key={idx} className="text-[#8b949e] text-2xs italic flex items-center gap-1.5 select-text">
-                <Sparkles className="size-3 text-[#58a6ff] shrink-0" />
+              <div key={idx} className="text-muted-foreground text-2xs italic flex items-center gap-1.5 select-text">
+                <Sparkles className="size-3 text-primary shrink-0" />
                 <span>{entry.text}</span>
               </div>
             );
           }
           if (entry.type === 'error') {
             return (
-              <div key={idx} className="text-rose-400 text-xs bg-rose-950/20 px-2 py-1 rounded border border-rose-900/40 select-text whitespace-pre-wrap">
+              <div key={idx} className="text-status-danger text-xs bg-status-muted-danger px-2 py-1 rounded border border-status-danger/25 select-text whitespace-pre-wrap">
                 {entry.text}
               </div>
             );
           }
           return (
-            <div key={idx} className="text-[#c9d1d9] text-xs whitespace-pre-wrap font-mono select-text pl-2 border-l border-[#30363d]/50">
+            <div key={idx} className="text-terminal-foreground text-xs whitespace-pre-wrap font-mono select-text pl-2 border-l border-border">
               {entry.text}
             </div>
           );
@@ -347,25 +347,25 @@ export function TerminalPanel() {
       {/* ── Terminal Interactive Input Line ── */}
       <form
         onSubmit={handleCommandSubmit}
-        className="flex items-center gap-2 px-3 py-2 bg-[#0d1117] border-t border-[#21262d] shrink-0 select-none"
+        className="flex items-center gap-2 px-3 py-2 bg-surface1 border-t border-border shrink-0 select-none"
       >
-        <span className="text-emerald-400 font-bold text-xs shrink-0">52hz</span>
-        <span className="text-[#8b949e] text-xs shrink-0">:</span>
-        <span className="text-cyan-400 text-xs shrink-0 font-medium truncate max-w-[120px]">
+        <span className="text-status-success font-bold text-xs shrink-0">52hz</span>
+        <span className="text-muted-foreground text-xs shrink-0">:</span>
+        <span className="text-terminal-cyan text-xs shrink-0 font-medium truncate max-w-[120px]">
           ~/{projectFolder}
         </span>
-        <span className="text-[#8b949e] text-xs shrink-0">$</span>
+        <span className="text-muted-foreground text-xs shrink-0">$</span>
         <input
           ref={inputRef}
           type="text"
           value={commandInput}
           onChange={(e) => setCommandInput(e.target.value)}
           placeholder="Enter command (e.g. git status, npm test, help)..."
-          className="flex-1 min-w-0 bg-transparent text-white font-mono text-xs placeholder:text-[#484f58] outline-none"
+          className="flex-1 min-w-0 bg-transparent text-foreground font-mono text-xs placeholder:text-muted-foreground outline-none"
         />
         <button
           type="submit"
-          className="size-6 rounded bg-[#238636] hover:bg-[#2ea043] text-white flex items-center justify-center transition-colors cursor-pointer shrink-0 shadow-2xs"
+          className="size-6 rounded bg-primary hover:bg-brand-hover text-primary-foreground flex items-center justify-center transition-colors cursor-pointer shrink-0 shadow-2xs"
           title="Run command"
         >
           <Play className="size-3 fill-current" />

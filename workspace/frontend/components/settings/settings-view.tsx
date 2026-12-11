@@ -1,369 +1,277 @@
 'use client';
 
-import { PRODUCT_NAME, workspaceDisplayName } from '@/lib/branding';
-
-import { Hint } from '@/components/ui/hint';
-import React, { useState, useEffect, useCallback } from 'react';
-import {
-  Settings,
-  Copy,
-  Check,
-  Loader2,
-  Monitor,
-  RefreshCw,
-  Folder,
-  ArrowLeft,
-  ChevronRight,
-  Palette,
-} from 'lucide-react';
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { ArrowLeft, Check, ChevronRight, Copy, Folder, Loader2, Monitor, Palette } from 'lucide-react';
+import { useTheme } from 'next-themes';
+import { useLayout } from '@/components/layout/layout-context';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
-import { workspaceApi } from '@/lib/api';
-import { useWorkspace } from '@/lib/workspace-context';
-import { useLayout } from '@/components/layout/layout-context';
+import { SignalMark } from '@/components/brand/signal-mark';
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard';
+import { useMarkColor } from '@/hooks/use-mark-color';
+import { workspaceApi } from '@/lib/api';
+import { PRODUCT_NAME, workspaceDisplayName } from '@/lib/branding';
+import { copyWithToast, getBridge, useIsDesktop } from '@/lib/desktop';
+import { DEFAULT_MARK_COLOR, MARK_COLOR_PRESETS } from '@/lib/mark-color-store';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
-import { copyWithToast, getBridge } from '@/lib/desktop';
-import { SignalMark } from '@/components/brand/signal-mark';
-import { useMarkColor } from '@/hooks/use-mark-color';
-import { MARK_COLOR_PRESETS, DEFAULT_MARK_COLOR } from '@/lib/mark-color-store';
+import { useWorkspace } from '@/lib/workspace-context';
+
+const settingsSections = [
+  { id: 'workspace', label: 'Workspace', icon: Folder },
+  { id: 'appearance', label: 'Appearance', icon: Palette },
+  { id: 'desktop', label: 'Desktop', icon: Monitor },
+] as const;
+
+type SettingsSection = (typeof settingsSections)[number]['id'];
 
 export function SettingsView() {
-  const { workspace, token, refreshWorkspace } = useWorkspace();
   const { setViewMode, canGoBack, goBack } = useLayout();
-  const workspaceName = workspaceDisplayName(workspace?.name);
-  const [name, setName] = useState(workspaceName);
-  const [nameSaveState, setNameSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const isDesktop = useIsDesktop();
+  const [section, setSection] = useState<SettingsSection>('workspace');
+  const sections = isDesktop ? settingsSections : settingsSections.filter(({ id }) => id !== 'desktop');
+  const currentSection = sections.find(({ id }) => id === section) ?? sections[0];
 
   const handleBack = useCallback(() => {
-    if (canGoBack) {
-      goBack();
-    } else {
-      setViewMode('home');
-    }
+    if (canGoBack) goBack();
+    else setViewMode('home');
   }, [canGoBack, goBack, setViewMode]);
 
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.defaultPrevented) {
-        handleBack();
-      }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented) handleBack();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [handleBack]);
 
-  const handleAutoSaveName = async () => {
-    const trimmed = name.trim();
-    if (!trimmed || trimmed === workspaceName) return;
-    setNameSaveState('saving');
-    try {
-      await workspaceApi.updateWorkspace({ name: trimmed });
-      await refreshWorkspace();
-      setNameSaveState('saved');
-      setTimeout(() => setNameSaveState('idle'), 2500);
-    } catch {
-      setNameSaveState('idle');
-      toast.error('Failed to update workspace name');
-    }
-  };
-  const [showAdvanced, setShowAdvanced] = useState(false);
-  const [autostart, setAutostart] = useState(false);
-  const [isDesktop, setIsDesktop] = useState(false);
-  const [markColor, setMarkColor] = useMarkColor();
-
-  const { isCopied: urlCopied, copyToClipboard: copyUrl } = useCopyToClipboard();
-  const { isCopied: tokenCopied, copyToClipboard: copyToken } = useCopyToClipboard();
-
-  useEffect(() => {
-    setName(workspaceName);
-  }, [workspaceName]);
-
-  // Check desktop bridge for autostart status
-  useEffect(() => {
-    const bridge = getBridge();
-    if (bridge?.isDesktop) {
-      setIsDesktop(true);
-      bridge.getAutostart().then((enabled) => setAutostart(enabled)).catch(() => {});
-    }
-  }, []);
-
-  const handleToggleAutostart = async () => {
-    const bridge = getBridge();
-    if (bridge) {
-      const next = !autostart;
-      const res = await bridge.setAutostart(next);
-      setAutostart(res);
-      toast.success(res ? 'Autostart on login enabled' : 'Autostart on login disabled');
-    }
-  };
-
   return (
-    <div className="flex flex-col h-full bg-surface0 text-foreground overflow-hidden">
-      {/* Header Bar */}
-      <div className="app-header justify-between ps-4 sm:ps-6">
-        <div className="flex items-center gap-3">
-          <Hint label="Back (Esc)">
-            <button
+    <div className="@container flex h-full min-h-0 flex-col overflow-hidden bg-background text-foreground">
+      <header className="app-header gap-2 ps-3">
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          mode="icon"
+          data-no-drag
+          aria-label="Back to workbench"
+          title="Back (Esc)"
+          onClick={handleBack}
+        >
+          <ArrowLeft className="size-4" />
+        </Button>
+        <h1 className="text-sm font-semibold">Settings</h1>
+      </header>
+
+      <div className="flex min-h-0 flex-1 flex-col @lg:flex-row">
+        <nav aria-label="Settings sections" className="flex shrink-0 gap-1 border-b border-border px-3 py-2 @lg:w-40 @lg:flex-col @lg:border-e @lg:border-b-0 @lg:p-3">
+          {sections.map(({ id, label, icon: Icon }) => (
+            <Button
+              key={id}
               type="button"
-              onClick={handleBack}
-              data-no-drag
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-border/80 bg-surface2/70 hover:bg-surface3 text-foreground text-xs font-medium transition-colors cursor-pointer shadow-xs active:scale-95"
+              variant="ghost"
+              size="sm"
+              aria-current={id === currentSection.id ? 'page' : undefined}
+              aria-controls="settings-content"
+              onClick={() => setSection(id)}
+              className={cn(
+                'justify-start gap-2 @lg:w-full',
+                id === currentSection.id && 'bg-selection text-selection-foreground hover:bg-selection hover:text-selection-foreground',
+              )}
             >
-              <ArrowLeft className="size-3.5" />
-              <span>Back</span>
-            </button>
-          </Hint>
-          <div className="h-4 w-px bg-border/50" />
-          <div>
-            <h1 className="text-sm font-semibold tracking-tight text-foreground flex items-center gap-2">
-              <Settings className="size-4 text-primary" />
-              <span>{workspaceName} · Settings</span>
-            </h1>
-          </div>
-        </div>
-      </div>
+              <Icon className="size-3.5" aria-hidden="true" />
+              {label}
+            </Button>
+          ))}
+        </nav>
 
-      <div className="flex-1 min-h-0 overflow-y-auto">
-        <div className="max-w-3xl w-full mx-auto px-6 py-8 space-y-8 animate-[fadeIn_0.15s_ease-out]">
-          {/* Section 1: General Workspace Profile */}
-          <section className="space-y-2.5">
-            <div className="px-1 text-2xs font-semibold uppercase tracking-wider text-foreground-extra-muted flex items-center gap-1.5">
-              <Folder className="size-3.5 text-primary" />
-              <span>Workspace Profile</span>
-            </div>
-
-            <div className="rounded-xl bg-surface1 border border-border/60 divide-y divide-border/40 overflow-hidden shadow-xs">
-              {/* Workspace name row */}
-              <div className="px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="min-w-0 pr-4">
-                  <div className="text-xs sm:text-sm font-medium text-foreground">Workspace Name</div>
-                  <p className="text-2xs text-foreground-muted mt-0.5">
-                    The display name shown in the sidebar header and application window.
-                  </p>
-                </div>
-                <div className="flex items-center gap-2 shrink-0 sm:w-64">
-                  <div className="relative w-full">
-                    <Input
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      onBlur={handleAutoSaveName}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') e.currentTarget.blur();
-                      }}
-                      placeholder={PRODUCT_NAME}
-                      className="bg-surface0 border-border/60 text-xs sm:text-sm h-8 pr-16"
-                    />
-                    <div className="absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none">
-                      {nameSaveState === 'saving' && (
-                        <span className="flex items-center gap-1 text-3xs text-foreground-muted">
-                          <Loader2 className="size-3 animate-spin text-primary" />
-                          Saving…
-                        </span>
-                      )}
-                      {nameSaveState === 'saved' && (
-                        <span className="flex items-center gap-0.5 text-3xs text-status-success font-medium">
-                          <Check className="size-3" />
-                          Saved
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Developer options accordion row */}
-              <div className="px-4 py-2.5 bg-surface1/60">
-                <button
-                  type="button"
-                  onClick={() => setShowAdvanced(!showAdvanced)}
-                  className="flex items-center gap-1.5 text-xs text-foreground-muted hover:text-foreground font-medium transition-colors select-none py-0.5"
-                >
-                  <ChevronRight className={cn('size-3.5 transition-transform duration-200', showAdvanced && 'rotate-90 text-primary')} />
-                  <span>Developer credentials (Workspace ID & Admin Token)</span>
-                </button>
-              </div>
-
-              {showAdvanced && (
-                <>
-                  <div className="px-4 py-3 bg-surface0/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-[fadeIn_0.15s_ease-out]">
-                    <div className="min-w-0">
-                      <div className="text-xs font-medium text-foreground">Workspace ID</div>
-                      <p className="text-3xs text-foreground-muted mt-0.5">Unique identifier used by CLI tools and external agent bridges.</p>
-                    </div>
-                    <div className="flex items-center gap-1.5 sm:w-64 shrink-0">
-                      <Input
-                        readOnly
-                        value={workspace?.workspaceId || '52hz'}
-                        className="bg-surface0 border-border/60 font-mono text-xs text-foreground-muted h-8 select-all"
-                      />
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => copyUrl(workspace?.workspaceId || '52hz')}
-                        className="h-8 px-2.5 shrink-0"
-                        title="Copy Workspace ID"
-                      >
-                        {urlCopied ? <Check className="size-3 text-status-success" /> : <Copy className="size-3" />}
-                      </Button>
-                    </div>
-                  </div>
-
-                  <div className="px-4 py-3 bg-surface0/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-[fadeIn_0.15s_ease-out]">
-                    <div className="min-w-0">
-                      <div className="text-xs font-medium text-foreground">Admin Token</div>
-                      <p className="text-3xs text-foreground-muted mt-0.5">High-privilege security token. Keep strictly confidential.</p>
-                    </div>
-                    <div className="flex items-center gap-1.5 sm:w-64 shrink-0">
-                      <Input
-                        readOnly
-                        type="password"
-                        value={token || ''}
-                        className="bg-surface0 border-border/60 font-mono text-xs text-foreground-muted h-8 select-all"
-                      />
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => {
-                          if (token) {
-                            copyToken(token);
-                            toast.success('Token copied');
-                          }
-                        }}
-                        className="h-8 px-2.5 shrink-0"
-                        title="Copy Admin Token"
-                      >
-                        {tokenCopied ? <Check className="size-3 text-status-success" /> : <Copy className="size-3" />}
-                      </Button>
-                    </div>
-                  </div>
-                </>
-              )}
-            </div>
-          </section>
-
-          {/* Section 2: Brand Mark Colour */}
-          <section className="space-y-2.5">
-            <div className="px-1 text-2xs font-semibold uppercase tracking-wider text-foreground-extra-muted flex items-center justify-between">
-              <div className="flex items-center gap-1.5">
-                <Palette className="size-3.5 text-primary" />
-                <span>Appearance & Brand Accent</span>
-              </div>
-              {markColor !== DEFAULT_MARK_COLOR && (
-                <button
-                  type="button"
-                  onClick={() => setMarkColor(DEFAULT_MARK_COLOR)}
-                  className="text-2xs text-foreground-muted hover:text-foreground transition-colors flex items-center gap-1 font-normal normal-case"
-                >
-                  <RefreshCw className="size-3" />
-                  Reset to default
-                </button>
-              )}
-            </div>
-
-            <div className="rounded-xl bg-surface1 border border-border/60 divide-y divide-border/40 overflow-hidden shadow-xs">
-              <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
-                <div className="flex items-center gap-4 min-w-0">
-                  <div className="shrink-0 size-14 rounded-xl bg-surface0 border border-border/60 flex items-center justify-center shadow-2xs">
-                    <SignalMark size={36} title="Mark preview" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-xs sm:text-sm font-medium text-foreground">Signal Mark & Tone</div>
-                    <p className="text-2xs text-foreground-muted mt-0.5 max-w-sm">
-                      Accent tone applied to whale signal marks, message avatars, and workspace brand elements.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0">
-                  {MARK_COLOR_PRESETS.map((preset) => {
-                    const active = markColor === preset.value;
-                    return (
-                      <Hint key={preset.value} label={preset.label}>
-                        <button
-                          type="button"
-                          onClick={() => setMarkColor(preset.value)}
-                          aria-label={preset.label}
-                          aria-pressed={active}
-                          className={cn(
-                            'relative size-7 rounded-full ui-transition duration-150 ring-offset-2 ring-offset-surface1',
-                            active ? 'ring-2 ring-foreground scale-105' : 'ring-1 ring-border/60 hover:ring-foreground-muted'
-                          )}
-                          style={{ backgroundColor: preset.value }}
-                        >
-                          {active && (
-                            <Check className="absolute inset-0 m-auto size-3 text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]" />
-                          )}
-                        </button>
-                      </Hint>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          </section>
-
-          {/* Section 3: Desktop & System Integration */}
-          <section className="space-y-2.5">
-            <div className="px-1 text-2xs font-semibold uppercase tracking-wider text-foreground-extra-muted flex items-center justify-between">
-              <div className="flex items-center gap-1.5">
-                <Monitor className="size-3.5 text-primary" />
-                <span>Desktop Integration</span>
-              </div>
-              {!isDesktop && (
-                <span className="text-3xs text-foreground-extra-muted font-normal lowercase">web browser mode</span>
-              )}
-            </div>
-
-            <div className="rounded-xl bg-surface1 border border-border/60 divide-y divide-border/40 overflow-hidden shadow-xs">
-              <div className="px-4 py-3.5 flex items-center justify-between gap-4">
-                <div className="min-w-0">
-                  <div className="text-xs sm:text-sm font-medium text-foreground">Launch at login</div>
-                  <p className="text-2xs text-foreground-muted mt-0.5">
-                    Start {PRODUCT_NAME} silently in the background when your computer turns on.
-                  </p>
-                  {!isDesktop && (
-                    <p className="text-3xs text-foreground-extra-muted mt-0.5">
-                      Only available when running the desktop app.
-                    </p>
-                  )}
-                </div>
-                <Switch
-                  checked={autostart}
-                  onCheckedChange={handleToggleAutostart}
-                  disabled={!isDesktop}
-                  aria-label="Launch at login"
-                  className="shrink-0"
-                />
-              </div>
-
-              <div className="px-4 py-3.5 flex items-center justify-between gap-4">
-                <div className="min-w-0">
-                  <div className="text-xs sm:text-sm font-medium text-foreground">Quick Bar shortcut</div>
-                  <p className="text-2xs text-foreground-muted mt-0.5">
-                    Global system hotkey to summon the quick prompt bar anywhere.
-                  </p>
-                  {!isDesktop && (
-                    <p className="text-3xs text-foreground-extra-muted mt-0.5">
-                      Only available when running the desktop app.
-                    </p>
-                  )}
-                </div>
-                <kbd className={cn(
-                  'px-2.5 py-1 rounded-md bg-surface2 border border-border/80 text-xs font-mono font-medium shrink-0 shadow-2xs',
-                  isDesktop ? 'text-foreground' : 'text-foreground-extra-muted',
-                )}>
-                  Alt + Space
-                </kbd>
-              </div>
-              <EgoLiteSetting />
-            </div>
+        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto" id="settings-content">
+          <section aria-labelledby="settings-section" className="max-w-3xl px-4 pb-10 pt-6 @lg:px-8 @xl:pt-8">
+            <h2 id="settings-section" className="mb-3 text-xl font-semibold tracking-tight">{currentSection.label}</h2>
+            <div hidden={currentSection.id !== 'workspace'}><WorkspaceSettings /></div>
+            {currentSection.id === 'appearance' && <AppearanceSettings />}
+            {currentSection.id === 'desktop' && <DesktopSettings />}
           </section>
         </div>
       </div>
     </div>
+  );
+}
+
+function SettingRow({ label, htmlFor, description, children }: {
+  label: string;
+  htmlFor?: string;
+  description?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2.5 border-b border-border py-4">
+      <div className="min-w-0 flex-1 basis-40">
+        {htmlFor ? <label htmlFor={htmlFor} className="text-sm font-medium">{label}</label> : <p className="text-sm font-medium">{label}</p>}
+        {description && <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{description}</p>}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function WorkspaceSettings() {
+  const { workspace, token, refreshWorkspace } = useWorkspace();
+  const workspaceName = workspaceDisplayName(workspace?.name);
+  const [name, setName] = useState(workspaceName);
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const { isCopied: idCopied, copyToClipboard: copyId } = useCopyToClipboard();
+  const { isCopied: tokenCopied, copyToClipboard: copyToken } = useCopyToClipboard({
+    onCopy: () => toast.success('Token copied'),
+  });
+  const hasNameChange = name.trim().length > 0 && name.trim() !== workspaceName;
+
+  useEffect(() => { setName(workspaceName); }, [workspaceName]);
+
+  const saveName = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!hasNameChange || saveState === 'saving') return;
+    setSaveState('saving');
+    try {
+      await workspaceApi.updateWorkspace({ name: name.trim() });
+      await refreshWorkspace();
+      setSaveState('saved');
+    } catch {
+      setSaveState('idle');
+      toast.error('Failed to update workspace name');
+    }
+  };
+
+  return (
+    <>
+      <SettingRow label="Workspace name" htmlFor="settings-workspace-name">
+        <form className="flex items-center gap-2 max-sm:w-full" onSubmit={saveName}>
+          <Input
+            id="settings-workspace-name"
+            value={name}
+            onChange={(event) => { setName(event.target.value); setSaveState('idle'); }}
+            placeholder={PRODUCT_NAME}
+            disabled={saveState === 'saving'}
+            className="h-8 w-full min-w-0 sm:w-44"
+            required
+          />
+          {(hasNameChange || saveState === 'saving') && (
+            <Button type="submit" size="sm" disabled={saveState === 'saving'} className="h-8">
+              {saveState === 'saving' && <Loader2 className="size-3 animate-spin" />}
+              Save
+            </Button>
+          )}
+          {saveState === 'saved' && (
+            <span role="status" className="flex items-center gap-1 text-xs text-status-success"><Check className="size-3.5" />Saved</span>
+          )}
+        </form>
+      </SettingRow>
+      <details className="group border-b border-border">
+        <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-2 rounded-sm text-sm font-medium hover:text-primary focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+          Developer credentials
+          <ChevronRight className="size-4 text-muted-foreground transition-transform group-open:rotate-90" aria-hidden="true" />
+        </summary>
+        <div className="mb-3 space-y-3 rounded-lg bg-muted p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label htmlFor="settings-workspace-id" className="text-xs font-medium">Workspace ID</label>
+            <div className="flex min-w-0 flex-1 basis-44 gap-1.5 sm:max-w-56">
+              <Input id="settings-workspace-id" readOnly value={workspace?.workspaceId || ''} className="h-7 min-w-0 font-mono text-xs" />
+              <Button type="button" variant="ghost" mode="icon" size="sm" aria-label="Copy workspace ID" disabled={!workspace?.workspaceId} onClick={() => copyId(workspace?.workspaceId || '')}>
+                {idCopied ? <Check className="size-3.5 text-status-success" /> : <Copy className="size-3.5" />}
+              </Button>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label htmlFor="settings-admin-token" className="text-xs font-medium">Admin token</label>
+            <div className="flex min-w-0 flex-1 basis-44 gap-1.5 sm:max-w-56">
+              <Input id="settings-admin-token" readOnly type="password" value={token || ''} placeholder="Unavailable" className="h-7 min-w-0 font-mono text-xs" />
+              <Button type="button" variant="ghost" mode="icon" size="sm" aria-label="Copy admin token" disabled={!token} onClick={() => token && copyToken(token)}>
+                {tokenCopied ? <Check className="size-3.5 text-status-success" /> : <Copy className="size-3.5" />}
+              </Button>
+            </div>
+          </div>
+        </div>
+      </details>
+    </>
+  );
+}
+
+function AppearanceSettings() {
+  const { theme, setTheme } = useTheme();
+  const [markColor, setMarkColor] = useMarkColor();
+  return (
+    <>
+      <SettingRow label="Theme" htmlFor="settings-theme">
+        <Select value={theme ?? ''} onValueChange={setTheme}>
+          <SelectTrigger id="settings-theme" size="sm" className="w-32"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="light">Light</SelectItem>
+            <SelectItem value="dark">Dark</SelectItem>
+            <SelectItem value="system">System</SelectItem>
+          </SelectContent>
+        </Select>
+      </SettingRow>
+      <SettingRow label="Workspace mark">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <SignalMark size={28} still title="Mark preview" />
+          <div role="group" aria-label="Mark color" className="flex flex-wrap items-center gap-1.5">
+            {MARK_COLOR_PRESETS.map(({ value, label }) => (
+              <button
+                key={value}
+                type="button"
+                aria-label={label}
+                title={label}
+                aria-pressed={markColor === value}
+                onClick={() => setMarkColor(value)}
+                className="grid size-5 cursor-pointer place-items-center rounded-full ring-1 ring-border aria-pressed:ring-2 aria-pressed:ring-ring focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                style={{ backgroundColor: value }}
+              >
+                {markColor === value && <Check className="size-3 text-white" />}
+              </button>
+            ))}
+          </div>
+          {markColor !== DEFAULT_MARK_COLOR && (
+            <Button type="button" variant="ghost" size="sm" onClick={() => setMarkColor(DEFAULT_MARK_COLOR)}>Reset</Button>
+          )}
+        </div>
+      </SettingRow>
+    </>
+  );
+}
+
+function DesktopSettings() {
+  const [autostart, setAutostart] = useState(false);
+  const [pending, setPending] = useState(true);
+
+  useEffect(() => {
+    getBridge()?.getAutostart().then(setAutostart).catch(() => {}).finally(() => setPending(false));
+  }, []);
+
+  const updateAutostart = async (value: boolean) => {
+    const bridge = getBridge();
+    if (!bridge) return;
+    setPending(true);
+    try {
+      setAutostart(await bridge.setAutostart(value));
+    } catch {
+      toast.error('Could not update launch at login');
+    } finally {
+      setPending(false);
+    }
+  };
+
+  return (
+    <>
+      <SettingRow label="Launch at login" htmlFor="settings-autostart">
+        <Switch id="settings-autostart" checked={autostart} onCheckedChange={updateAutostart} disabled={pending} />
+      </SettingRow>
+      <SettingRow label="Quick Bar shortcut" description="Open the prompt bar from any app.">
+        <kbd className="rounded-md border border-border bg-muted px-2 py-1 font-mono text-xs text-muted-foreground">Alt + Space</kbd>
+      </SettingRow>
+      <EgoLiteSetting />
+    </>
   );
 }
 
@@ -397,16 +305,10 @@ function EgoLiteSetting() {
   if (!guideUrl) return null;
 
   return (
-    <div className="px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
-      <div className="min-w-0">
-        <div className="text-xs sm:text-sm font-medium text-foreground">ego(lite)</div>
-        <p className="text-2xs text-foreground-muted mt-0.5">Browser tasks for agents running on this computer.</p>
-        <p className="text-2xs text-foreground-muted mt-0.5" role="status">
-          {skillDetected === true && 'ego-browser skill detected'}
-          {skillDetected === false && 'Finish ego(lite) setup to install the ego-browser skill.'}
-          {skillDetected === null && 'Local skill status unavailable'}
-        </p>
-      </div>
+    <SettingRow
+      label="ego(lite)"
+      description={skillDetected === true ? 'ego-browser skill detected' : skillDetected === false ? 'ego-browser skill not installed' : 'Local skill status unavailable'}
+    >
       <div className="flex flex-wrap items-center gap-2">
         {skillDetected && (
           <Button
@@ -425,6 +327,6 @@ function EgoLiteSetting() {
           <a href={guideUrl} target="_blank" rel="noreferrer">Setup guide</a>
         </Button>
       </div>
-    </div>
+    </SettingRow>
   );
 }

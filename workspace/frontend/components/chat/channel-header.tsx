@@ -193,7 +193,7 @@ export function ChannelHeader({
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-48 overflow-y-auto">
               {agents.length === 0 ? (
-                <DropdownMenuItem onSelect={openAgentConnect}>Connect Agent</DropdownMenuItem>
+                <DropdownMenuItem onSelect={openAgentConnect}>Connect agent</DropdownMenuItem>
               ) : (
                 <>
                   <DropdownMenuLabel>
@@ -284,32 +284,29 @@ export function ChannelHeader({
               </button>
             </Hint>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-52">
+          <DropdownMenuContent align="end" className="w-52 p-1 [&_[role=menuitem]]:py-1.5">
+            {currentSessionWorkingDir && (
+              <DropdownMenuItem onSelect={onOpenProjectWorkspace} title={basename(currentSessionWorkingDir)}>
+                <FolderGit2 className="size-4 mr-2 text-foreground-muted" />
+                <span>Open project</span>
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuItem onSelect={onToggleFilter}>
+              <Filter className="size-4 mr-2 text-foreground-muted" />
+              <span>{filterOpen || filterActive ? 'Clear filter' : 'Filter messages'}</span>
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
             {!isDM && currentSession && !isDraftSessionId(currentSessionId) && (
               <DropdownMenuItem onSelect={onResumeSession}>
                 <GitFork className="size-4 mr-2 text-foreground-muted" />
                 <span>Continue in new session</span>
               </DropdownMenuItem>
             )}
-            {currentSessionWorkingDir && (
-              <>
-                <DropdownMenuItem onClick={onOpenProjectWorkspace}>
-                  <FolderGit2 className="size-4 mr-2 text-primary" />
-                  <span className="truncate">Project: {basename(currentSessionWorkingDir)}</span>
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-              </>
-            )}
-            <DropdownMenuItem onClick={onToggleFilter}>
-              <Filter className="size-4 mr-2 text-foreground-muted" />
-              <span>{filterOpen || filterActive ? 'Clear filter' : 'Filter this thread'}</span>
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
             <DropdownMenuItem
-              onClick={() => void onExportMarkdown()}
+              onSelect={() => void onExportMarkdown()}
               disabled={exporting || !currentSessionId}
             >
-              <Download className="size-4 mr-2" />
+              <Download className="size-4 mr-2 text-foreground-muted" />
               <span>Export as Markdown</span>
             </DropdownMenuItem>
           </DropdownMenuContent>

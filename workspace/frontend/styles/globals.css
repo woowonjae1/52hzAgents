@@ -6,355 +6,157 @@
 /** Dark Mode Variant **/
 @custom-variant dark (&:is(.dark *));
 
-/* Both themes share surface, selection, and status roles. */
+/* Nordic Fjord. Both themes share the same surface and interaction roles. */
 :root {
-  /* Surfaces (layers) - Clean Porcelain */
+  --fjord-snow: #edf3f7;
+  --fjord-mist: #a3bed0;
+  --fjord-steel: #3a617e;
+  --fjord-ink: #0f1f2e;
+
+  --background: var(--fjord-snow);
+  --foreground: var(--fjord-ink);
+  --card: color-mix(in oklab, var(--background) 45%, white);
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --muted: color-mix(in oklab, var(--background) 83%, var(--fjord-mist));
+  --muted-foreground: #435b6d;
+  --secondary: color-mix(in oklab, var(--background) 67%, var(--fjord-mist));
+  --secondary-foreground: var(--foreground);
+
   --surface0: var(--background);
   --surface1: var(--muted);
   --surface2: var(--card);
-  --surface3: color-mix(in oklab, var(--muted) 92%, var(--foreground) 8%);
-  --surface4: color-mix(in oklab, var(--muted) 84%, var(--foreground) 16%);
-  --surface-diff-empty: color-mix(in oklab, var(--muted) 96%, var(--foreground) 4%);
-  /*
-    CHROME IS A DIFFERENT MATERIAL FROM CONTENT, NOT A NEIGHBOURING STEP.
-
-    This was `#f4f4f6` against a `--surface0` content ground of `#fafafa` — six
-    values of 255 apart, which `.app-header`'s own comment already admitted.
-    At that distance the titlebar, the sidebar, every view header and the
-    transcript all read as one undifferentiated sheet, and the window lost the
-    single strongest cue that it is an application rather than a page.
-
-    Two things move it apart now, and both matter. Lightness: ~17/255, about 5
-    L* units — more than Notion's sidebar step, less than Slack's, which is the
-    band where a desktop app reads refined rather than either flat or loud.
-    And TEMPERATURE: the chrome carries a slight blue cast while the content
-    ground stays neutral. The tonal difference is what sells it as another
-    substance; lightness alone just reads as a dimmer copy of the same one.
-  */
-  --surface-sidebar: #f1f4f7;
-  --surface-sidebar-hover: color-mix(in oklab, var(--surface-sidebar) 94%, var(--foreground) 6%);
-  /* Pressed / selected-without-brand, one step beyond hover. */
-  --surface-sidebar-active: color-mix(in oklab, var(--surface-sidebar) 90%, var(--foreground) 10%);
+  --surface3: color-mix(in oklab, var(--muted) 93%, var(--foreground));
+  --surface4: color-mix(in oklab, var(--muted) 86%, var(--foreground));
+  --surface-diff-empty: color-mix(in oklab, var(--background) 93%, var(--fjord-mist));
+  --surface-sidebar: color-mix(in oklab, var(--background) 75%, var(--fjord-mist));
+  --surface-sidebar-hover: color-mix(in oklab, var(--surface-sidebar) 91%, var(--primary));
+  --surface-sidebar-active: color-mix(in oklab, var(--surface-sidebar) 82%, var(--primary));
   --surface-workspace: var(--background);
-  /*
-   * THE ONE GROUND FOR ANYTHING THAT FLOATS — dialog, sheet, dropdown, popover,
-   * tooltip, toast.
-   *
-   * Those six had each hardcoded their own near-black for the dark theme:
-   * #131317, #15151b, #16161c, #141419 and #1c1c22, five different values
-   * expressing one concept, and none of them reachable from a token. Worse,
-   * three were written WITHOUT a `dark:` prefix, so the toast and the tooltip
-   * were dark-on-light in the light theme.
-   *
-   * A floating layer needs to read as lifted off the page, which in the light
-   * theme means brighter than `--surface1` (the page) and in the dark theme
-   * means a step up from `--surface0`. That is not the same value in both, so it
-   * is a token, not a constant.
-   */
   --surface-overlay: var(--popover);
-
-  /* Text */
-  --foreground: #202731;
   --foreground-muted: var(--muted-foreground);
-  --foreground-extra-muted: #5d6b7b;
+  --foreground-extra-muted: #566e80;
 
-  /* Controls */
-  --scrollbar-handle: color-mix(in oklab, var(--foreground) 18%, transparent);
+  --border: color-mix(in oklab, var(--fjord-steel) 22%, transparent);
+  --border-chrome: color-mix(in oklab, var(--fjord-steel) 29%, transparent);
+  --border-accent: color-mix(in oklab, var(--primary) 40%, transparent);
+  --input: color-mix(in oklab, var(--primary) 36%, transparent);
+  --ring: var(--primary);
+  --scrollbar-handle: color-mix(in oklab, var(--primary) 30%, transparent);
 
-  /* Borders - Hairline calibrated for crisp desktop boundaries */
-  --border: rgb(31 49 68 / 0.12);
-  --border-accent: color-mix(in oklab, var(--foreground) 16%, transparent);
-  --border-chrome: rgb(31 49 68 / 0.16);
-
-  /* Brand and selection */
-  --accent: var(--primary);
+  --primary: var(--fjord-steel);
+  --primary-foreground: var(--fjord-snow);
+  --accent: var(--secondary);
+  --accent-foreground: var(--secondary-foreground);
   --accent-bright: var(--primary);
-  --accent-foreground: var(--primary-foreground);
+  --brand: var(--primary);
+  --brand-hover: color-mix(in oklab, var(--brand) 85%, var(--fjord-ink));
+  --brand-foreground: var(--primary-foreground);
+  --brand-subtle: var(--selection);
+  --brand-border: var(--selection-border);
+  --selection: color-mix(in oklab, var(--primary) 11%, transparent);
+  --selection-foreground: var(--primary);
+  --selection-border: color-mix(in oklab, var(--primary) 34%, transparent);
 
-  /*
-    ── Brand accent ──
+  --destructive: #9a394e;
+  --destructive-foreground: var(--fjord-snow);
+  --success: var(--status-success);
+  --success-foreground: var(--fjord-snow);
+  --status-success: #27634e;
+  --status-danger: var(--destructive);
+  --status-warning: #795019;
+  --status-merged: #664d82;
+  --status-muted-success: color-mix(in oklab, var(--status-success) 12%, var(--background));
+  --status-muted-danger: color-mix(in oklab, var(--status-danger) 12%, var(--background));
+  --status-muted-warning: color-mix(in oklab, var(--status-warning) 12%, var(--background));
+  --status-muted-merged: color-mix(in oklab, var(--status-merged) 12%, var(--background));
+  --diff-addition: var(--status-success);
+  --diff-deletion: var(--status-danger);
+  --diff-addition-surface: var(--status-muted-success);
+  --diff-deletion-surface: var(--status-muted-danger);
 
-    The palette was achromatic on purpose, and mostly still is: `--accent` and
-    `--primary` stay near-black across 400+ sites, and nothing that is merely
-    *present* gets a hue. But achromatic-everywhere had a cost the earlier pass
-    did not price in — with no positive colour anywhere, the loudest pixels in
-    a healthy window were whatever status happened to be amber, so a routine
-    "an agent is offline" notice became the first thing the eye landed on. A
-    warning colour can only mean something if it is not the only colour.
+  --terminal-background: var(--surface-diff-empty);
+  --terminal-foreground: var(--foreground);
+  --terminal-cursor: var(--primary);
+  --terminal-cursor-accent: var(--primary-foreground);
+  --terminal-selection-background: var(--selection);
+  --terminal-selection-foreground: var(--foreground);
+  --terminal-black: var(--fjord-ink);
+  --terminal-red: var(--status-danger);
+  --terminal-green: var(--status-success);
+  --terminal-yellow: var(--status-warning);
+  --terminal-blue: var(--primary);
+  --terminal-magenta: var(--status-merged);
+  --terminal-cyan: #226472;
+  --terminal-white: var(--muted-foreground);
+  --terminal-bright-black: var(--foreground-extra-muted);
+  --terminal-bright-red: #ab3354;
+  --terminal-bright-green: #186c4e;
+  --terminal-bright-yellow: #825414;
+  --terminal-bright-blue: #275a82;
+  --terminal-bright-magenta: #774c93;
+  --terminal-bright-cyan: #176571;
+  --terminal-bright-white: var(--foreground);
 
-    So: three positions, and a hard ceiling of three. The focus ring, the send
-    button, and the selected thread in the sidebar — a state, an action and a
-    location. Nothing decorative, no tinted headers, no coloured icons.
-
-    The hue is not a new decision. `#1C6EA4` is the default body colour of the
-    SignalMark (components/brand/signal-mark.tsx), so the accent is the mark's
-    own blue rather than a fourth opinion about what this product looks like.
-    It is deliberately desaturated: a 60%-saturation blue at these sizes reads
-    as a web framework's default button.
-  */
-  --brand: var(--signal-mark-body, #1c6ea4);
-  --brand-hover: color-mix(in oklab, var(--brand) 85%, white);
-  --brand-foreground: #ffffff;
-  /* Fill behind a selected row — tinted, not saturated. */
-  --brand-subtle: color-mix(in oklab, var(--brand) 12%, transparent);
-  --brand-border: color-mix(in oklab, var(--brand) 45%, transparent);
-  --selection: color-mix(in oklab, var(--selection-foreground) 8%, transparent);
-  --selection-foreground: #245980;
-  --selection-border: color-mix(in oklab, var(--selection-foreground) 28%, transparent);
-
-  /* Semantic */
-  --destructive: #e11d48;
-  --destructive-foreground: #ffffff;
-  --success: #059669;
-  --success-foreground: #ffffff;
-
-  /* Diff */
-  --diff-addition: #256a50;
-  --diff-deletion: #963a4a;
-  --diff-addition-surface: #ecf5ef;
-  --diff-deletion-surface: #faefef;
-
-  /* Status, full tier */
-  --status-success: #256a50;
-  --status-danger: #963a4a;
-  --status-warning: #885419;
-  --status-merged: #8b5cf6;
-
-  /* Status, muted tier */
-  --status-muted-success: #e5f2ea;
-  --status-muted-danger: #f7e9eb;
-  --status-muted-warning: #f6eddf;
-  --status-muted-merged: #ede9fe;
-
-  /* Terminal */
-  --terminal-background: #ffffff;
-  --terminal-foreground: #09090b;
-  --terminal-cursor: #09090b;
-  --terminal-cursor-accent: #ffffff;
-  --terminal-selection-background: rgba(0, 0, 0, 0.08);
-  --terminal-selection-foreground: #09090b;
-  --terminal-black: #18181b;
-  --terminal-red: #dc2626;
-  --terminal-green: #16a34a;
-  --terminal-yellow: #d97706;
-  --terminal-blue: #2563eb;
-  --terminal-magenta: #9333ea;
-  --terminal-cyan: #0891b2;
-  --terminal-white: #71717a;
-  --terminal-bright-black: #a1a1aa;
-  --terminal-bright-red: #ef4444;
-  --terminal-bright-green: #22c55e;
-  --terminal-bright-yellow: #f59e0b;
-  --terminal-bright-blue: #3b82f6;
-  --terminal-bright-magenta: #a855f7;
-  --terminal-bright-cyan: #06b6d4;
-  --terminal-bright-white: #09090b;
-
-  /* Legacy aliases */
-  --background: #fcfcfd;
-  --card: #ffffff;
-  --card-foreground: var(--foreground);
-  --popover: #ffffff;
-  --popover-foreground: var(--foreground);
-  --primary: var(--brand);
-  --primary-foreground: #ffffff;
-  --secondary: #edf1f5;
-  --secondary-foreground: var(--foreground);
-  --muted: #f2f4f7;
-  --muted-foreground: #526071;
-  --input: #dfe5ec;
-  /*
-    The focus ring is the first of the accent's three positions. It was
-    near-black, which on this ground is indistinguishable from a border and
-    left keyboard navigation with no visible thread to follow.
-  */
-  --ring: var(--selection-foreground);
-  /*
-    Precision desktop radius: 5px base for engineered crisp bevels.
-  */
   --radius: 5px;
-
-  /* The transcript + composer reading column. */
   --chat-column: min(64rem, 100%);
-
-  /*
-    Desktop reading scale calibrated for high-density reading.
-  */
   --reading-size: 13.5px;
   --reading-leading: 1.58;
   --reading-tracking: -0.008em;
 
-  /*
-    Elevation ramp with subtle 1px ring and tight blurs.
-  */
-  --elevation-1: 0 1px 2px 0 rgb(9 9 11 / 0.05), 0 0 0 1px rgb(9 9 11 / 0.06);
-  --elevation-2: 0 2px 4px -1px rgb(9 9 11 / 0.08), 0 1px 2px 0 rgb(9 9 11 / 0.04), 0 0 0 1px rgb(9 9 11 / 0.06);
-  --elevation-3: 0 6px 14px -2px rgb(9 9 11 / 0.10), 0 2px 5px -2px rgb(9 9 11 / 0.06), 0 0 0 1px rgb(9 9 11 / 0.07);
-  --elevation-4: 0 12px 28px -6px rgb(9 9 11 / 0.12), 0 4px 10px -3px rgb(9 9 11 / 0.08), 0 0 0 1px rgb(9 9 11 / 0.08);
-  --elevation-5: 0 24px 48px -12px rgb(9 9 11 / 0.18), 0 8px 16px -6px rgb(9 9 11 / 0.10), 0 0 0 1px rgb(9 9 11 / 0.09);
+  --elevation-1: 0 1px 2px rgb(15 31 46 / 0.05), 0 0 0 1px rgb(15 31 46 / 0.06);
+  --elevation-2: 0 2px 4px -1px rgb(15 31 46 / 0.08), 0 1px 2px rgb(15 31 46 / 0.04), 0 0 0 1px rgb(15 31 46 / 0.06);
+  --elevation-3: 0 6px 14px -2px rgb(15 31 46 / 0.10), 0 2px 5px -2px rgb(15 31 46 / 0.06), 0 0 0 1px rgb(15 31 46 / 0.07);
+  --elevation-4: 0 12px 28px -6px rgb(15 31 46 / 0.12), 0 4px 10px -3px rgb(15 31 46 / 0.08), 0 0 0 1px rgb(15 31 46 / 0.08);
+  --elevation-5: 0 24px 48px -12px rgb(15 31 46 / 0.18), 0 8px 16px -6px rgb(15 31 46 / 0.10), 0 0 0 1px rgb(15 31 46 / 0.09);
 }
 
 .dark {
-  /* Surfaces */
-  --surface0: var(--background);
-  --surface1: #15181d;
-  --surface2: var(--card);
-  --surface3: #242a33;
-  --surface4: #2e3641;
-  --surface-diff-empty: #171b21;
+  --background: var(--fjord-ink);
+  --foreground: var(--fjord-snow);
+  --card: color-mix(in oklab, var(--background) 82%, var(--fjord-steel));
+  --popover: color-mix(in oklab, var(--background) 70%, var(--fjord-steel));
+  --muted: color-mix(in oklab, var(--background) 87%, var(--fjord-steel));
+  --muted-foreground: var(--fjord-mist);
+  --secondary: color-mix(in oklab, var(--background) 68%, var(--fjord-steel));
+  --surface-diff-empty: color-mix(in oklab, var(--background) 91%, black);
+  --surface-sidebar: color-mix(in oklab, var(--background) 87%, black);
+  --foreground-extra-muted: #8ca6ba;
 
-  --surface-sidebar: #14171c;
-  --surface-sidebar-hover: #1d222a;
-  --surface-sidebar-active: #242b35;
-  --surface-workspace: var(--background);
-  --surface-overlay: var(--popover);
+  --border: color-mix(in oklab, var(--fjord-mist) 17%, transparent);
+  --border-chrome: color-mix(in oklab, var(--fjord-mist) 23%, transparent);
+  --input: color-mix(in oklab, var(--primary) 34%, transparent);
+  --primary: var(--fjord-mist);
+  --primary-foreground: var(--fjord-ink);
+  --brand-hover: color-mix(in oklab, var(--brand) 80%, var(--fjord-snow));
+  --selection: color-mix(in oklab, var(--primary) 14%, transparent);
 
-  /* Text */
-  --foreground: #edf0f4;
-  --foreground-muted: var(--muted-foreground);
-  --foreground-extra-muted: #8e9aab;
+  --destructive: #efa7b4;
+  --destructive-foreground: var(--fjord-ink);
+  --success-foreground: var(--fjord-ink);
+  --status-success: #9bd2b9;
+  --status-warning: #e6c189;
+  --status-merged: #c9b8e5;
+  --status-muted-success: color-mix(in oklab, var(--status-success) 14%, var(--background));
+  --status-muted-danger: color-mix(in oklab, var(--status-danger) 14%, var(--background));
+  --status-muted-warning: color-mix(in oklab, var(--status-warning) 14%, var(--background));
+  --status-muted-merged: color-mix(in oklab, var(--status-merged) 14%, var(--background));
 
-  /* Controls */
-  --scrollbar-handle: rgba(255, 255, 255, 0.16);
+  --terminal-black: var(--terminal-background);
+  --terminal-cyan: #8ac7d3;
+  --terminal-bright-red: #ffc1ce;
+  --terminal-bright-green: #b4e1cb;
+  --terminal-bright-yellow: #f0d2a2;
+  --terminal-bright-blue: #b8d8ee;
+  --terminal-bright-magenta: #dac9f0;
+  --terminal-bright-cyan: #ace2e9;
 
-  /* Borders - Precision Hairlines with Top-Lit Micro-edge */
-  --border: rgb(208 222 241 / 0.12);
-  --border-accent: rgba(255, 255, 255, 0.14);
-  --border-chrome: rgb(208 222 241 / 0.17);
-
-  /* Brand and selection */
-  --accent: var(--primary);
-  --accent-bright: var(--primary);
-  --accent-foreground: var(--primary-foreground);
-
-  /* The brand is customizable. Selection and focus use a contrast-paired blue. */
-  --brand: var(--signal-mark-body, #1c6ea4);
-  --brand-hover: color-mix(in oklab, var(--brand) 85%, white);
-  --brand-foreground: #ffffff;
-  --brand-subtle: color-mix(in oklab, var(--brand) 15%, transparent);
-  --brand-border: color-mix(in oklab, var(--brand) 45%, transparent);
-  --selection: color-mix(in oklab, var(--selection-foreground) 11%, transparent);
-  --selection-foreground: #9abde3;
-  --selection-border: color-mix(in oklab, var(--selection-foreground) 27%, transparent);
-
-  /* Semantic */
-  --destructive: #fb7185;
-  --destructive-foreground: #ffffff;
-  --success: #34d399;
-  --success-foreground: #ffffff;
-
-  /* Diff */
-  --diff-addition: #8cc7a8;
-  --diff-deletion: #e39ba5;
-  --diff-addition-surface: #192820;
-  --diff-deletion-surface: #302227;
-
-  /* Status, full tier */
-  --status-success: #8cc7a8;
-  --status-danger: #e39ba5;
-  --status-warning: #e7bc81;
-  --status-merged: #a78bfa;
-
-  /* Status, muted tier */
-  --status-muted-success: #203128;
-  --status-muted-danger: #35262b;
-  --status-muted-warning: #342b20;
-  --status-muted-merged: rgba(167, 139, 250, 0.18);
-
-  /* Terminal */
-  --terminal-background: #09090b;
-  --terminal-foreground: #f4f4f6;
-  --terminal-cursor: #f4f4f6;
-  --terminal-cursor-accent: #09090b;
-  --terminal-selection-background: rgba(255, 255, 255, 0.16);
-  --terminal-selection-foreground: #ffffff;
-  --terminal-black: #111115;
-  --terminal-red: #f87171;
-  --terminal-green: #34d399;
-  --terminal-yellow: #fbbf24;
-  --terminal-blue: #60a5fa;
-  --terminal-magenta: #c084fc;
-  --terminal-cyan: #22d3ee;
-  --terminal-white: #a1a1aa;
-  --terminal-bright-black: #52525b;
-  --terminal-bright-red: #fca5a5;
-  --terminal-bright-green: #6ee7b7;
-  --terminal-bright-yellow: #fde68a;
-  --terminal-bright-blue: #93c5fd;
-  --terminal-bright-magenta: #e9d5ff;
-  --terminal-bright-cyan: #67e8f9;
-  --terminal-bright-white: #ffffff;
-
-  /* Legacy aliases */
-  --background: #101216;
-  --card: #1a1e24;
-  --card-foreground: var(--foreground);
-  --popover: #1c2027;
-  --popover-foreground: var(--foreground);
-  --primary: var(--brand);
-  --primary-foreground: #ffffff;
-  --secondary: #232933;
-  --secondary-foreground: var(--foreground);
-  --muted: #1b2027;
-  --muted-foreground: #a6b0bf;
-  --input: #2e3540;
-  --ring: var(--selection-foreground);
-
-  /*
-    Dark elevation with top-lit bevel edge.
-  */
-  --elevation-1: inset 0 1px 0 0 rgb(255 255 255 / 0.08), 0 1px 2px 0 rgb(0 0 0 / 0.40);
-  --elevation-2: inset 0 1px 0 0 rgb(255 255 255 / 0.10), 0 2px 4px -1px rgb(0 0 0 / 0.50), 0 1px 2px 0 rgb(0 0 0 / 0.35);
-  --elevation-3: inset 0 1px 0 0 rgb(255 255 255 / 0.12), 0 6px 16px -2px rgb(0 0 0 / 0.60), 0 2px 6px -2px rgb(0 0 0 / 0.40);
-  --elevation-4: inset 0 1px 0 0 rgb(255 255 255 / 0.14), 0 14px 32px -8px rgb(0 0 0 / 0.70);
-  --elevation-5: inset 0 1px 0 0 rgb(255 255 255 / 0.16), 0 24px 64px -16px rgb(0 0 0 / 0.85);
-}
-
-/* The transcript and composer use the official shadcn/ui neutral theme. */
-.ai-elements-theme {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: var(--background);
-  --card-foreground: var(--foreground);
-  --popover: var(--background);
-  --popover-foreground: var(--foreground);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: var(--primary);
-  --muted: var(--secondary);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: var(--secondary);
-  --accent-foreground: var(--secondary-foreground);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: var(--border);
-  --ring: oklch(0.708 0 0);
-  --surface0: var(--background);
-  --surface1: var(--card);
-  --surface2: var(--muted);
-  --surface3: color-mix(in oklab, var(--muted) 93%, var(--foreground));
-  --surface4: color-mix(in oklab, var(--muted) 86%, var(--foreground));
-  --surface-overlay: var(--popover);
-  --surface-diff-empty: var(--muted);
-  --foreground-muted: var(--muted-foreground);
-  --foreground-extra-muted: var(--muted-foreground);
-}
-
-.dark .ai-elements-theme {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --popover: var(--card);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: var(--card);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: var(--foreground);
-  --muted-foreground: oklch(0.708 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
+  --elevation-1: inset 0 1px rgb(163 190 208 / 0.10), 0 1px 2px rgb(0 0 0 / 0.34);
+  --elevation-2: inset 0 1px rgb(163 190 208 / 0.12), 0 2px 4px -1px rgb(0 0 0 / 0.44), 0 1px 2px rgb(0 0 0 / 0.28);
+  --elevation-3: inset 0 1px rgb(163 190 208 / 0.14), 0 6px 16px -2px rgb(0 0 0 / 0.50), 0 2px 6px -2px rgb(0 0 0 / 0.32);
+  --elevation-4: inset 0 1px rgb(163 190 208 / 0.16), 0 14px 32px -8px rgb(0 0 0 / 0.60);
+  --elevation-5: inset 0 1px rgb(163 190 208 / 0.18), 0 24px 64px -16px rgb(0 0 0 / 0.72);
 }
 
 /** Theme Setup **/
@@ -399,7 +201,7 @@
   --color-border-chrome: var(--border-chrome);
   --color-accent-bright: var(--accent-bright);
 
-  /** The brand accent's three positions: focus ring, send, selected thread. **/
+  /** Interactive accents **/
   --color-brand: var(--brand);
   --color-brand-hover: var(--brand-hover);
   --color-brand-foreground: var(--brand-foreground);
@@ -1138,18 +940,12 @@ html {
   --surface-sidebar: var(--background);
   --surface-sidebar-hover: var(--muted);
   --border-chrome: color-mix(in oklab, var(--foreground) 12%, transparent);
-  --brand: var(--primary);
-  --brand-subtle: color-mix(in oklab, var(--primary) 10%, transparent);
-  --brand-border: color-mix(in oklab, var(--primary) 45%, transparent);
 }
 
 :root[data-desktop][data-window-inactive].dark {
   --surface-sidebar: var(--background);
   --surface-sidebar-hover: var(--muted);
   --border-chrome: color-mix(in oklab, var(--foreground) 12%, transparent);
-  --brand: var(--primary);
-  --brand-subtle: color-mix(in oklab, var(--primary) 10%, transparent);
-  --brand-border: color-mix(in oklab, var(--primary) 45%, transparent);
 }
 
 :root[data-desktop] aside,
@@ -1809,7 +1605,7 @@ textarea,
     is one pill (the selected row), a hairline rim, a barely-there lit edge,
     and in light mode a single 1px shadow; dark mode gets no drop at all.
   */
-  background: color-mix(in oklab, #ffffff 55%, transparent);
+  background: var(--selection);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.6),
     0 0 0 1px color-mix(in oklab, var(--foreground) 6%, transparent),
@@ -1817,13 +1613,12 @@ textarea,
   color: var(--foreground);
 }
 .dark .glass-pill {
-  background: color-mix(in oklab, #ffffff 6%, transparent);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.04),
     0 0 0 1px rgba(255, 255, 255, 0.05);
 }
 
-.ai-elements-theme [data-slot='bubble'] .mention-chip {
+[data-slot='bubble'] .mention-chip {
   background: var(--background);
   color: var(--foreground) !important;
 }
