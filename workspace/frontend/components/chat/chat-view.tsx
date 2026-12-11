@@ -36,7 +36,6 @@ import { cn } from '@/lib/utils';
 import { ChannelHeader } from './channel-header';
 import { SidebarExpandButton } from '@/components/layout/sidebar-expand-button';
 import { getApiBaseUrl } from '@/lib/config';
-import { AgentAvatar } from '@/components/agents/agent-avatar';
 import { basename } from '@/components/chat/project-folder-picker';
 import {
   deriveTitleFromMessages,
@@ -65,6 +64,9 @@ import { conversationFilename, downloadTextFile, messagesToMarkdown } from '@/li
 import { toast } from '@/lib/toast';
 
 import { SessionEmptyHero } from './session-empty-hero';
+import { SessionActivity } from './session-activity';
+import { approvalDeadline, isApprovalExpired } from './approval-expiry';
+import { TurnDiffPanel } from '@/components/workbench/turn-diff-panel';
 
 
 
@@ -85,7 +87,7 @@ export {
 };
 
 export function ChatView() {
-  const { agents, currentUser, currentSessionId, setCurrentSessionId, sessions, createSession, updateLastMessage, setSessionActive, updateAgentMode, stopAllAgents, activeSessionIds, workingAgentNames, stoppingSessionIds, renameSession, addParticipant, removeParticipant, setSessionMaster, consumeSkipFocus, recordUserMessageSent, workspaceId, draftSession, materializeDraft } = useWorkspace();
+  const { agents, currentUser, currentSessionId, setCurrentSessionId, sessions, createSession, updateLastMessage, setSessionActive, updateAgentMode, stopAllAgents, activeSessionIds, workingAgentNames, stoppingSessionIds, renameSession, addParticipant, removeParticipant, setSessionMaster, setSessionOrchestration, consumeSkipFocus, recordUserMessageSent, workspaceId, draftSession, materializeDraft } = useWorkspace();
   
   useEffect(() => {
     console.log('[52hzAgents Monitor] [ChatView] Active session:', currentSessionId, 'at', new Date().toISOString());
@@ -98,13 +100,15 @@ export function ChatView() {
     setViewMode,
     activeRightTab,
     setActiveRightTab,
+    turnDiff,
+    openTurnDiff,
+    clearTurnDiff,
     isSidebarOpen,
     sidebarToggle,
     openNewThread,
     openAgentConnect,
     selectedAgentName,
     setSelectedAgentName,
-    openSettings,
   } = useLayout();
   const isStudioOpen = activeRightTab !== null && !selectedAgentName;
   const currentSessionIdRef = useRef<string | null>(currentSessionId);
@@ -474,22 +478,48 @@ export function ChatView() {
     return ids;
   }, [displayMessages]);
 
+  const [approvalClock, setApprovalClock] = useState(() => Date.now());
+
   const pendingActions = useMemo(() => {
-    const list: { id: string; type: string; label: string }[] = [];
+    const now = Math.max(approvalClock, Date.now());
+    const list: { id: string; agentName: string; label: string }[] = [];
     for (const m of displayMessages) {
       const req = m.metadata?.tool_approval_request;
-      if (req?.approval_id && !approvalResponses.has(req.approval_id)) {
-        list.push({ id: m.messageId, type: 'approval', label: 'Tool approval' });
+      if (req?.approval_id && !approvalResponses.has(req.approval_id) && !isApprovalExpired(m, displayMessages, now)) {
+        list.push({ id: m.messageId, agentName: m.senderName, label: 'Awaiting approval' });
       }
       const hasQuestions =
         (Array.isArray(m.metadata?.questions) && m.metadata.questions.length > 0) ||
         (Array.isArray(m.metadata?.decision_questions) && m.metadata.decision_questions.length > 0);
       if (hasQuestions && !answeredDecisionIds.has(m.messageId)) {
-        list.push({ id: m.messageId, type: 'decision', label: 'Decision needed' });
+        list.push({ id: m.messageId, agentName: m.senderName, label: 'Decision needed' });
       }
     }
     return list;
-  }, [displayMessages, approvalResponses, answeredDecisionIds]);
+  }, [displayMessages, approvalResponses, answeredDecisionIds, approvalClock]);
+
+  useEffect(() => {
+    const requested = new Set(pendingActions.map((action) => action.id));
+    const pendingMessages = displayMessages.filter((m) => m.metadata.tool_approval_request && requested.has(m.messageId));
+    const nextDeadline = Math.min(...pendingMessages.map(approvalDeadline));
+    if (!Number.isFinite(nextDeadline)) return;
+    const timeout = window.setTimeout(() => setApprovalClock(Date.now()), Math.max(0, nextDeadline - Date.now() + 1));
+    return () => window.clearTimeout(timeout);
+  }, [displayMessages, pendingActions]);
+
+  const [revealTarget, setRevealTarget] = useState<{ sessionId: string | null; messageId: string } | null>(null);
+  const revealActivity = useCallback((messageId: string) => {
+    closeFilter();
+    setShowAllSteps(true);
+    setRevealTarget({ sessionId: currentSessionId, messageId });
+  }, [closeFilter, currentSessionId]);
+  useEffect(() => {
+    if (!revealTarget || revealTarget.sessionId !== currentSessionId) return;
+    const frame = requestAnimationFrame(() => {
+      window.dispatchEvent(new CustomEvent(TRANSCRIPT_REVEAL_EVENT, { detail: { messageId: revealTarget.messageId } }));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [revealTarget, currentSessionId]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -957,7 +987,10 @@ export function ChatView() {
           <Button
             variant="outline"
             className="mt-5 gap-1.5"
-            onClick={agents.length > 0 ? openNewThread : openAgentConnect}
+            onClick={() => {
+              if (agents.length > 0) void openNewThread();
+              else openAgentConnect();
+            }}
           >
             <Plus className="size-4" />
             {agents.length > 0 ? 'New session' : 'Connect an agent'}
@@ -1007,6 +1040,20 @@ export function ChatView() {
         filterOpen={filterOpen}
         filterActive={filterActive}
         exporting={exporting}
+        onParticipantChange={(agentName, included) => {
+          if (!currentSessionId) return;
+          if (included) void addParticipant(currentSessionId, agentName);
+          else void removeParticipant(currentSessionId, agentName);
+        }}
+        onLeaderChange={(agentName) => {
+          if (currentSessionId) void setSessionMaster(currentSessionId, agentName);
+        }}
+        onOrchestrationChange={(mode) => {
+          if (currentSessionId) void setSessionOrchestration(currentSessionId, { mode });
+        }}
+        onResumeSession={() => {
+          if (currentSession) void openNewThread({ resumeFrom: currentSession });
+        }}
         onRenameSession={async (title) => {
           if (!currentSessionId) return;
           await renameSession(currentSessionId, title);
@@ -1026,6 +1073,20 @@ export function ChatView() {
         onOpenProjectWorkspace={() => setProjectWorkspaceOpen(true)}
         onExportMarkdown={handleExportMarkdown}
       />
+
+      {!isDM && currentSessionId && !isDraftSessionId(currentSessionId) && (
+        <SessionActivity
+          key={currentSessionId}
+          agents={agents}
+          participants={sessionParticipants}
+          turns={channelTurnRows}
+          messages={displayMessages}
+          pending={pendingActions}
+          selectedDiff={activeRightTab === 'diff' ? turnDiff : null}
+          onOpenDiff={openTurnDiff}
+          onReveal={revealActivity}
+        />
+      )}
 
       {/* Missing-description warning — only shown in active threads with completely unconfigured agents */}
       {!isDM && !dismissedRoutingWarning && displayMessages.length > 0 && (() => {
@@ -1066,7 +1127,7 @@ export function ChatView() {
       })()}
 
       {/* Messages */}
-      <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+      <div className="ai-elements-theme flex-1 min-h-0 flex flex-col overflow-hidden bg-background text-foreground">
         {loading && displayMessages.length === 0 ? (
           <div className="flex-1 flex flex-col justify-end p-6 space-y-5 max-w-(--chat-column) mx-auto w-full animate-pulse select-none">
             <div className="flex items-start gap-3">
@@ -1118,7 +1179,6 @@ export function ChatView() {
                   onSend={handleSend}
                   agents={agents}
                   session={currentSession || undefined}
-                  onMasterChange={(agentName) => currentSessionId && setSessionMaster(currentSessionId, agentName)}
                   draft={injectedDraft}
                   onDraftChange={handleDraftChange}
                   onFocusChange={(focused) => (focused ? notifyFocus() : notifyBlur())}
@@ -1169,7 +1229,7 @@ export function ChatView() {
             </div>
           )}
 
-          {pendingActions.length > 0 && (
+          {isDM && pendingActions.length > 0 && (
             <div className="px-4 lg:px-8 pt-2">
               <div className="flex items-center justify-between p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-600 dark:text-amber-400">
                 <div className="flex items-center gap-2">
@@ -1180,11 +1240,7 @@ export function ChatView() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    window.dispatchEvent(
-                      new CustomEvent(TRANSCRIPT_REVEAL_EVENT, { detail: { messageId: pendingActions[0].id } })
-                    );
-                  }}
+                  onClick={() => revealActivity(pendingActions[0].id)}
                   className="px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 font-medium transition-colors cursor-pointer text-2xs"
                 >
                   Jump to item
@@ -1216,80 +1272,11 @@ export function ChatView() {
           <div className="relative px-4 lg:px-8 pb-4 pt-3 bg-gradient-to-t from-background via-background/95 to-transparent">
             {/* Shares `--chat-column` with the message list above it. */}
             <div className="mx-auto w-full max-w-(--chat-column)">
-              {/*
-                THE "NO AGENTS ONLINE" BANNER WAS DELETED, not restyled.
-
-                It said "No agents are online -- connect one before starting a
-                conversation" in an amber box. Twelve pixels below it the
-                composer's own placeholder says "Connect an agent to start
-                chatting...", and twenty pixels below THAT the agent switcher
-                reads "Offline" and opens a picker that lists the unconfigured
-                agents you would connect. One fact, three statements, one
-                screenful apart -- and the banner was the only one of the three
-                that could not act on it directly.
-
-                Amber was also the wrong register. Nothing has gone wrong here:
-                you have not connected an agent yet, which is the ordinary
-                first-run state of a fresh workspace. Spending the warning
-                colour on a normal precondition is how users learn to ignore
-                amber where it does mean something.
-
-                What is lost is the "Go to connect" shortcut into Mission
-                Control. The switcher below reaches the same agents in one
-                click without leaving the thread, so that is a shorter path,
-                not a missing one.
-
-                The `isMissingParticipant` banner below stays: an agent that
-                WAS in this thread having gone offline is genuinely unexpected,
-                nothing else on screen says it, and there is no control in the
-                composer that fixes it.
-              */}
-              {isMissingParticipant ? (
-                /*
-                  THE BANNER KEEPS ITS AMBER, THE BANNER IS NOT MADE OF AMBER.
-
-                  It was a full-width `--status-muted-warning` fill (#fef3c7)
-                  directly above the composer — and since the rest of the
-                  palette is achromatic, that made a routine "an agent went
-                  offline" notice the single most saturated object in a healthy
-                  window. The eye went there first, every time, past the
-                  transcript and past the composer.
-
-                  The signal now lives where signals belong: the icon. The
-                  container is ordinary chrome with a warning-tinted border, so
-                  the banner still reads as "something is off" at a glance
-                  without outranking the conversation it is interrupting. This
-                  is the same argument the deleted "no agents online" banner
-                  lost above — spending the warning colour freely is how it
-                  stops meaning anything.
-                */
-                <div /*
-                    Same radius and the same border token as the composer it
-                    sits 10px above. It had `rounded-xl` against the composer's
-                    24, and `border-status-warning/35` against the composer's
-                    `--border` — two surfaces that read as one stacked object
-                    and disagreed about both of its edges. The warning now
-                    lives only in the icon, which is where the earlier pass
-                    already decided it belongs.
-                  */
+              {isMissingParticipant && (
+                <div
                   className="mb-2.5 flex items-center justify-between gap-3 px-3.5 py-2 rounded-2xl bg-surface1 border border-border text-foreground text-xs">
                   <div className="flex items-center gap-2 min-w-0">
                     <AlertTriangle className="size-3.5 shrink-0 text-status-warning" />
-                    {/*
-                      THE NAMES WERE COSTING THE WHOLE LINE AND BUYING NOTHING.
-
-                      This listed every assigned agent inline — eight @names on
-                      a real thread, which overran the row and truncated, so the
-                      end of the sentence ("are offline") was the part that got
-                      cut. And the names are not actionable HERE: the buttons to
-                      the right add ONLINE agents, so reading the offline ones
-                      one by one changes nothing you can do.
-
-                      Few enough to be useful, name them. More than that, the
-                      count is the fact and the roster is a detail — kept on the
-                      tooltip rather than deleted, since "which ones" is a fair
-                      question, just not one worth the whole row.
-                    */}
                     {sessionParticipants.length <= 2 ? (
                       <span className="truncate">
                         {sessionParticipants.map((p) => `@${p}`).join(' and ')}{' '}
@@ -1304,17 +1291,6 @@ export function ChatView() {
                     )}
                   </div>
                   <div className="shrink-0 flex items-center gap-1.5">
-                    {onlineAgents.slice(0, 2).map((a) => (
-                      <button
-                        key={a.agentName}
-                        type="button"
-                        onClick={() => currentSessionId && addParticipant(currentSessionId, a.agentName)}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-surface2 hover:bg-surface3 border border-border/60 text-foreground text-2xs font-medium transition-colors"
-                      >
-                        <Plus className="size-3" />
-                        <span>Add @{a.agentName}</span>
-                      </button>
-                    ))}
                     <button
                       type="button"
                       onClick={openAgentConnect}
@@ -1324,28 +1300,6 @@ export function ChatView() {
                     </button>
                   </div>
                 </div>
-              ) : currentSession && (currentSession.participants?.length ?? 0) === 0 && displayMessages.length === 0 && onlineAgents.length > 1 && (
-                <div className="mb-2.5 flex items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-surface1/90 border border-border/60 text-xs">
-                  <div className="flex items-center gap-1.5 text-muted-foreground">
-                    <Sparkles className="size-3.5 text-primary" />
-                    <span>Choose the agents for this conversation</span>
-                  </div>
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    {onlineAgents.map((agent) => (
-                      <button
-                        key={agent.agentName}
-                        onClick={() => {
-                          if (currentSessionId) addParticipant(currentSessionId, agent.agentName);
-                        }}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface2 hover:bg-primary/15 hover:text-primary border border-border/60 text-2xs font-medium transition-colors"
-                      >
-                        <AgentAvatar name={agent.agentName} size={14} />
-                        <span>@{agent.agentName}</span>
-                        <Plus className="size-3 opacity-60" />
-                      </button>
-                    ))}
-                  </div>
-                </div>
               )}
 
               <ChatInput
@@ -1353,7 +1307,6 @@ export function ChatView() {
                 onSend={handleSend}
                 agents={agents}
                 session={currentSession || undefined}
-                onMasterChange={(agentName) => currentSessionId && setSessionMaster(currentSessionId, agentName)}
                 draft={injectedDraft}
                 onDraftChange={handleDraftChange}
                 onFocusChange={(focused) => focused ? notifyFocus() : notifyBlur()}
@@ -1385,6 +1338,16 @@ export function ChatView() {
           />
         )}
       </div>
+      {isMobile && activeRightTab === 'diff' && turnDiff && (
+        <div className="absolute inset-0 z-20">
+          <TurnDiffPanel
+            key={turnDiff.turnId}
+            selection={turnDiff}
+            onBack={() => { clearTurnDiff(); setActiveRightTab(null); }}
+            onSelect={openTurnDiff}
+          />
+        </div>
+      )}
     </div>
   );
 }

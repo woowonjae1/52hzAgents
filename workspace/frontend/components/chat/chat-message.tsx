@@ -3,6 +3,7 @@
 import { Hint } from '@/components/ui/hint';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import { Message, MessageContent, MessageFooter, MessageHeader } from '@/components/ui/ai-elements';
 import { Copy, Check, X, User, GitBranch, AlertCircle, Quote, FileCode, RotateCw } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { copyWithToast } from '@/lib/desktop';
@@ -323,13 +324,14 @@ export const ChatMessage = memo(function ChatMessage({
     return null;
   }, [message.metadata, isStreaming]);
 
-  // Extract approval decision questions if any
   const decisionQuestions = useMemo<ApprovalCardQuestion[] | null>(() => {
     const raw = message.metadata?.questions || message.metadata?.decision_questions;
-    if (Array.isArray(raw) && raw.length > 0) {
-      return raw as ApprovalCardQuestion[];
-    }
-    return null;
+    if (!Array.isArray(raw) || raw.length === 0) return null;
+    const questions = raw as (ApprovalCardQuestion & { question?: string })[];
+    return questions.map((question) => ({
+      ...question,
+      title: question.title || question.question || question.id,
+    }));
   }, [message.metadata]);
 
   const { setActiveRightTab } = useLayout();
@@ -449,8 +451,7 @@ export const ChatMessage = memo(function ChatMessage({
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>
-        {/* Same hover plate as the user turn above — see the comment there. */}
-        <div
+        <Message
           className={cn(
             'group/agentmsg relative',
             'select-text selectable',
@@ -458,10 +459,10 @@ export const ChatMessage = memo(function ChatMessage({
             isLast && 'motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 motion-safe:duration-150',
           )}
         >
-      <div className="w-full space-y-2">
+      <MessageContent className="gap-1.5">
         {/* Identity Header */}
         {!hideHeader && (
-          <div className="flex items-center gap-2 px-1 text-2xs leading-none text-muted-foreground select-none mb-1">
+          <MessageHeader className="px-1 leading-none select-none">
             <div className="flex items-center gap-1.5 font-medium text-foreground">
               <AgentAvatar
                 name={message.senderName}
@@ -483,13 +484,13 @@ export const ChatMessage = memo(function ChatMessage({
             {timestamp && (
               <span className="ml-auto tabular-nums">{timestamp}</span>
             )}
-          </div>
+          </MessageHeader>
         )}
 
         {hideHeader && timestamp && (
-          <div className="flex justify-end px-1 text-[11px] leading-none text-muted-foreground tabular-nums select-none">
+          <MessageHeader className="justify-end px-1 text-2xs leading-none tabular-nums select-none">
             {timestamp}
-          </div>
+          </MessageHeader>
         )}
 
         <div className="w-full min-w-0 space-y-2">
@@ -662,6 +663,7 @@ export const ChatMessage = memo(function ChatMessage({
           {message.metadata?.turn_changes && (
             <TurnChangesCapsule
               channelId={message.sessionId}
+              agentName={message.senderName}
               turnChanges={message.metadata.turn_changes}
             />
           )}
@@ -711,7 +713,7 @@ export const ChatMessage = memo(function ChatMessage({
             the gap between turns is worse than a visible one.
           */}
           {!cleanContent && (
-            <div
+            <MessageFooter
               className={cn(
                 'transition-opacity duration-150',
                 isLast
@@ -731,13 +733,13 @@ export const ChatMessage = memo(function ChatMessage({
                 onQuote={handleQuote}
                 onRegenerate={handleRegenerate}
               />
-            </div>
+            </MessageFooter>
           )}
         </div>
-      </div>
-    </div>
+      </MessageContent>
+    </Message>
     </ContextMenuTrigger>
-    <ContextMenuContent className="w-60">
+    <ContextMenuContent className="ai-elements-theme w-60">
       <ContextMenuItem onClick={handleCopyPlain}>
         <Copy className="size-4 mr-2 text-muted-foreground" />
         <span>Copy Plain Text</span>

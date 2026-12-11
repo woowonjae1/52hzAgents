@@ -87,7 +87,7 @@ test.describe('Core Loop E2E Regression Suite (Connect -> Message -> Approval ->
     });
   });
 
-  // ── Path 1: Agent 接入与预设配置 (Connect Agent & Presets) ──
+  // ── Path 1: Agent 接入与配置 (Connect and configure agents) ──
   test('Path 1: Connect & configure agents from Home Dashboard', async ({ page }) => {
     const errors = attachErrorGuards(page);
     await page.route('**/v1/agents/chatgpt/launch?**', (route) => route.fulfill({
@@ -101,23 +101,13 @@ test.describe('Core Loop E2E Regression Suite (Connect -> Message -> Approval ->
     await page.goto('/default/', { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(1200);
 
-    // Verify HomeDashboard is active and displays agent count
-    const agentsHeading = page.getByRole('heading', { name: 'Agents' }).first();
-    await expect(agentsHeading).toBeVisible();
-
-    const onlineBanner = page.locator('text=/\\d+ of \\d+ agents online/i');
-    await expect(onlineBanner).toBeVisible();
-
-    // Verify Preset buttons exist
-    const codeReviewPreset = page.locator('button:has-text("Code review")').first();
-    await expect(codeReviewPreset).toBeVisible();
-
-    // Verify online agent checklist items exist
-    const architectCheckbox = page.getByRole('checkbox', {
-      name: /Add @claude-architect to the session/i,
-    });
-    await expect(architectCheckbox).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Add agent', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Agent Team' })).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Start from a preset' })).toHaveCount(0);
+    await page.getByRole('button', { name: /claude-architect.*online/i }).click();
+    const profile = page.getByRole('dialog', { name: 'Agent Profile' });
+    await expect(profile).toBeVisible();
+    await expect(profile.getByText('Description', { exact: true })).toHaveCount(1);
+    await profile.getByRole('button', { name: 'Close (Esc)' }).click();
 
     await page.getByRole('button', { name: 'Connect Agent', exact: true }).click();
     const connect = page.getByRole('dialog', { name: 'Connect an agent' });
@@ -177,7 +167,7 @@ test.describe('Core Loop E2E Regression Suite (Connect -> Message -> Approval ->
     await sendBtn.click();
 
     // Verify optimistic message is displayed immediately in the transcript
-    await expect(page.locator(`text=${testTask}`).first()).toBeVisible();
+    await expect(page.locator('[data-slot="bubble"][data-variant="muted"]').getByText(testTask)).toBeVisible();
 
     // Verify POST event payload was delivered
     expect(sentEventBody).not.toBeNull();
@@ -256,7 +246,9 @@ test.describe('Core Loop E2E Regression Suite (Connect -> Message -> Approval ->
     await expect(approvalRequiredBadge).toBeVisible();
 
     // Verify "Allow once" button is present and click it
-    const allowBtn = page.getByRole('button', { name: 'Allow once' }).first();
+    const approval = page.locator('[data-slot="item"]').filter({ hasText: 'Run bash?' });
+    const allowBtn = approval.getByRole('button', { name: 'Allow once' });
+    await expect(approval.getByRole('button', { name: 'Deny' })).toBeVisible();
     await expect(allowBtn).toBeVisible();
     await allowBtn.click();
     await page.waitForTimeout(300);

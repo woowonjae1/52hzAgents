@@ -28,6 +28,10 @@ import { useReviewOptional } from '@/lib/review-context';
 import { getSmartSessionTitle } from '@/components/threads/thread-list';
 import { basename } from '@/components/chat/project-folder-picker';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { BadgeDot } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input, InputWrapper } from '@/components/ui/input';
+import { Kbd } from '@/components/ui/kbd';
 import { ThemeToggle } from '@/components/motion/theme-toggle';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Hint } from '@/components/ui/hint';
@@ -113,7 +117,6 @@ export function WorkbenchSidebarContent() {
     setCurrentSessionId,
     lastMessageBySession,
     activeSessionIds,
-    createSession,
     renameSession,
     updateSession,
     activeProjectDir,
@@ -126,7 +129,7 @@ export function WorkbenchSidebarContent() {
     isMobile,
     openMobileDetail,
     openSettings,
-    settingsTab,
+    openNewThread,
     activeRightTab,
     setActiveRightTab,
   } = useLayout();
@@ -180,12 +183,6 @@ export function WorkbenchSidebarContent() {
     }
     return unarchived.filter((s) => s.workingDir === activeProjectDir);
   }, [sessions, activeProjectDir]);
-
-  // Current working directory from open session or first available session
-  const activeWorkingDir = useMemo(() => {
-    const active = sessions.find((s) => s.sessionId === currentSessionId);
-    return active?.workingDir || sessions.find((s) => s.workingDir)?.workingDir || null;
-  }, [sessions, currentSessionId]);
 
   const sessionNeedsAttention = useCallback(
     (session: WorkspaceSession): boolean => {
@@ -260,18 +257,6 @@ export function WorkbenchSidebarContent() {
     return res;
   }, [validSessions, searchQuery, lastMessageBySession, activeSessionIds, sessionNeedsAttention, pinnedIds]);
 
-  const handleStartNewSession = useCallback(async () => {
-    try {
-      const targetDir = activeProjectDir || activeWorkingDir || undefined;
-      const s = await createSession({ workingDir: targetDir });
-      setCurrentSessionId(s.sessionId);
-      setViewMode('threads');
-      if (isMobile) openMobileDetail();
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Could not create new session');
-    }
-  }, [createSession, activeProjectDir, activeWorkingDir, setCurrentSessionId, setViewMode, isMobile, openMobileDetail]);
-
   const handleCommitRename = useCallback(async (sessionId: string) => {
     const trimmed = editingTitle.trim();
     setEditingSessionId(null);
@@ -328,10 +313,10 @@ export function WorkbenchSidebarContent() {
           if (isMobile) openMobileDetail();
         }}
         className={cn(
-          'group relative rounded-[8px] transition-all duration-100 overflow-hidden cursor-pointer select-none',
+          'group relative overflow-hidden rounded-md border transition-colors cursor-pointer select-none',
           isSelected
-            ? 'bg-surface2 text-foreground shadow-2xs border border-border/60'
-            : 'text-foreground-muted hover:text-foreground hover:bg-surface2/60 border border-transparent'
+            ? 'border-selection-border bg-selection text-foreground'
+            : 'border-transparent text-foreground-muted hover:bg-surface-sidebar-hover hover:text-foreground'
         )}
       >
         <div className="flex w-full flex-col text-left px-2.5 py-1.5">
@@ -351,9 +336,9 @@ export function WorkbenchSidebarContent() {
           >
             <span className="inline-flex size-3.5 items-center justify-center shrink-0">
               {hasPendingApproval ? (
-                <Hand className="size-3.5 text-brand fill-brand/20" />
+                <Hand className="size-3.5 text-status-warning" />
               ) : isRunning ? (
-                <RunningDots sizeClass="size-[3px]" colorClass="bg-brand" />
+                <RunningDots sizeClass="size-[3px]" colorClass="bg-selection-foreground" />
               ) : isPinned ? (
                 <Pin className="size-3 text-brand rotate-45" />
               ) : (
@@ -508,19 +493,19 @@ export function WorkbenchSidebarContent() {
       {/* ── Top Controls: New Task & Primary Destinations ── */}
       <div className="p-2.5 pb-1 space-y-2 shrink-0">
         {/* Claude Desktop / cdesktop "+ New Session" Button */}
-        <button
+        <Button
           type="button"
-          onClick={handleStartNewSession}
-          className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-surface2 hover:bg-surface3 border border-border/80 text-xs font-semibold text-foreground transition-all shadow-xs cursor-pointer active:scale-[0.98]"
+          variant="outline"
+          size="sm"
+          onClick={() => void openNewThread()}
+          className="h-8 w-full justify-between gap-2 border-border-chrome bg-surface0 px-2.5 font-medium shadow-none hover:bg-surface-sidebar-hover"
         >
-          <div className="flex items-center gap-2">
-            <Plus className="size-4 text-primary shrink-0" />
+          <span className="flex items-center gap-2">
+            <Plus className="size-3.5 shrink-0 text-selection-foreground" />
             <span>New Session</span>
-          </div>
-          <span className="text-3xs font-mono px-1.5 py-0.5 rounded bg-surface3/70 text-foreground-muted border border-border/40">
-            Ctrl+N
           </span>
-        </button>
+          <Kbd className="h-4 min-w-4 px-1">C</Kbd>
+        </Button>
 
         {/* Primary Workbench Destination: Agent Team */}
         <nav aria-label="Workbench destinations" className="space-y-0.5 pt-1">
@@ -531,43 +516,48 @@ export function WorkbenchSidebarContent() {
               if (isMobile) openMobileDetail();
             }}
             className={cn(
-              'w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer group',
-              viewMode === 'home' || (viewMode === 'settings' && settingsTab === 'agents')
-                ? 'bg-surface2 text-foreground font-semibold shadow-2xs border border-border/60'
-                : 'text-foreground-muted hover:text-foreground hover:bg-surface2/60 border border-transparent'
+              'group flex w-full cursor-pointer items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+              viewMode === 'home'
+                ? 'border-selection-border bg-selection text-foreground'
+                : 'border-transparent text-foreground-muted hover:bg-surface-sidebar-hover hover:text-foreground'
             )}
           >
             <div className="flex items-center gap-2 min-w-0">
               <Bot className="size-3.5 text-foreground-muted group-hover:text-foreground shrink-0 transition-colors" />
               <span className="truncate">Agent Team</span>
             </div>
-            <span className="inline-flex items-center gap-1 text-3xs font-medium px-1.5 py-0.2 rounded-full bg-surface3 text-foreground-muted border border-border/40 font-mono">
-              <span className="size-1.5 rounded-full bg-emerald-500 shrink-0" />
+            <span className="inline-flex items-center gap-1 font-mono text-3xs font-medium tabular-nums text-foreground-muted">
+              <BadgeDot aria-hidden className={onlineAgentsCount > 0 ? 'text-status-success' : 'text-foreground-extra-muted opacity-45'} />
               <span>{onlineAgentsCount} online</span>
             </span>
           </button>
         </nav>
 
         {/* Search Input Box */}
-        <div className="relative flex items-center">
-          <Search className="size-3.5 absolute left-2.5 text-foreground-extra-muted pointer-events-none" />
-          <input
+        <InputWrapper variant="sm" className="gap-1.5 border-border bg-surface0 px-2 shadow-none">
+          <Search aria-hidden className="size-3.5" />
+          <Input
             type="text"
+            variant="sm"
             placeholder="Search sessions…"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-8 pr-7 py-1 rounded-lg bg-surface1/60 hover:bg-surface1 focus:bg-surface2 text-xs text-foreground placeholder:text-foreground-extra-muted border border-border/50 outline-hidden transition-colors"
+            className="min-w-0"
           />
           {searchQuery && (
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              mode="icon"
+              size="sm"
+              aria-label="Clear session search"
               onClick={() => setSearchQuery('')}
-              className="absolute right-2 text-foreground-extra-muted hover:text-foreground cursor-pointer"
+              className="size-5"
             >
               <X className="size-3" />
-            </button>
+            </Button>
           )}
-        </div>
+        </InputWrapper>
       </div>
 
       {/* ── Scrollable cdesktop-style Sessions Feed ── */}
@@ -628,7 +618,7 @@ export function WorkbenchSidebarContent() {
       <div className="md:hidden shrink-0 px-3 py-2 bg-transparent flex items-center justify-between border-t border-border/60">
         <button
           type="button"
-          onClick={() => openSettings('general')}
+          onClick={openSettings}
           className={cn(
             'flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer',
             viewMode === 'settings'

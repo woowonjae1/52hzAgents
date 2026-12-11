@@ -1,5 +1,7 @@
 'use client';
 
+import { PRODUCT_NAME } from '@/lib/branding';
+
 /**
  * The last resort: an error thrown in the root layout itself, where `app/
  * error.tsx` cannot render because the layout that would contain it is the
@@ -34,7 +36,7 @@ export default function GlobalError({
           color: '#f4f4f5',
         }}
       >
-        <h1 style={{ fontSize: 16, margin: 0 }}>52hzAgent Studio could not start</h1>
+        <h1 style={{ fontSize: 16, margin: 0 }}>{PRODUCT_NAME} could not start</h1>
         <p style={{ fontSize: 13, color: '#a1a1aa', margin: 0, maxWidth: 420, textAlign: 'center' }}>
           {error.message || 'An unexpected error occurred while loading the workspace.'}
         </p>

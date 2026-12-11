@@ -14,16 +14,18 @@ import type { TurnChangesMetadata } from '@/lib/types';
 
 interface TurnChangesCapsuleProps {
   channelId: string;
+  agentName: string;
   turnChanges: TurnChangesMetadata;
   className?: string;
 }
 
 export function TurnChangesCapsule({
   channelId,
+  agentName,
   turnChanges,
   className,
 }: TurnChangesCapsuleProps) {
-  const { setActiveRightTab } = useLayout();
+  const { openTurnDiff } = useLayout();
   const [rollingBack, setRollingBack] = useState(false);
   const [rolledBack, setRolledBack] = useState(turnChanges?.status === 'rolled_back');
   const [showConfirm, setShowConfirm] = useState(false);
@@ -56,6 +58,11 @@ export function TurnChangesCapsule({
   };
 
   const files = turnChanges?.changes || [];
+  const inspectInStudio = (path?: string) => {
+    if (path && turnChanges.turn_id) {
+      openTurnDiff({ sessionId: channelId, turnId: turnChanges.turn_id, agentName, files, path });
+    }
+  };
   const fileCount = turnChanges?.file_count || files.length;
   const additions = turnChanges?.additions || 0;
   const deletions = turnChanges?.deletions || 0;
@@ -94,18 +101,16 @@ export function TurnChangesCapsule({
                 </button>
               </Hint>
 
-              <Hint label="Open in right Studio panel">
+              {files[0] && <Hint label="Open in right Studio panel">
                 <button
                   type="button"
-                  onClick={() => {
-                    setActiveRightTab('diff');
-                  }}
+                  onClick={() => inspectInStudio(files[0].path)}
                   className="inline-flex shrink-0 items-center gap-1 rounded-base px-1.5 py-0.5 text-3xs text-foreground-extra-muted transition-colors hover:bg-surface2 hover:text-foreground cursor-pointer"
                 >
                   <PanelRight className="size-2.5" />
                   <span>Studio</span>
                 </button>
-              </Hint>
+              </Hint>}
 
               {showConfirm ? (
                 <span className="inline-flex shrink-0 items-center gap-1">
@@ -154,9 +159,7 @@ export function TurnChangesCapsule({
                 channelId={channelId}
                 turnId={turnChanges?.turn_id}
                 file={file}
-                onOpenInChanges={() => {
-                  setActiveRightTab('diff');
-                }}
+                onOpenInChanges={() => inspectInStudio(file.path)}
               />
             ))}
           </div>

@@ -394,29 +394,43 @@ func GetGitLog(c *gin.Context) {
 
 // GetGitDiff handles GET /v1/git/diff
 func GetGitDiff(c *gin.Context) {
-	dir, ok := getGitDirForRequest(c)
-	if !ok {
-		return
-	}
-
 	staged := c.Query("staged") == "true"
 	filePath := c.Query("file")
 	if filePath == "" {
 		filePath = c.Query("path")
 	}
 
-	turnID := c.Query("turn_id")
-	var baseRef string
+	turnID := strings.TrimSpace(c.Query("turn_id"))
+	var dir, baseRef string
 	if turnID != "" {
-		var turn models.AgentTurnChange
-		if err := db.DB.Where("id = ?", turnID).First(&turn).Error; err == nil && turn.BaseCommit != "" {
-			baseRef = turn.BaseCommit
+		workspace, ok := requestWorkspace(c)
+		if !ok {
+			return
 		}
-	} else if base := c.Query("base"); base != "" {
-		baseRef = base
+		query := db.DB.Where("id = ? AND workspace_id = ?", turnID, workspace.ID)
+		if channel := strings.TrimSpace(c.Query("channel")); channel != "" {
+			query = query.Where("(CAST(channel_id AS TEXT) = ? OR channel_name = ?)", channel, channel)
+		}
+		var turn models.AgentTurnChange
+		if err := query.First(&turn).Error; err != nil {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Execution changes were not found in this session"})
+			return
+		}
+		dir, baseRef = turn.WorkingDir, turn.BaseCommit
+		if dir == "" || baseRef == "" {
+			c.JSON(http.StatusGone, gin.H{"error": "This execution's checkout or baseline is no longer available"})
+			return
+		}
+	} else {
+		var ok bool
+		dir, ok = getGitDirForRequest(c)
+		if !ok {
+			return
+		}
+		baseRef = c.Query("base")
 	}
 
-	args := []string{"diff"}
+	args := []string{"--literal-pathspecs", "diff"}
 	if staged {
 		args = append(args, "--staged")
 	} else if baseRef != "" {
@@ -429,9 +443,20 @@ func GetGitDiff(c *gin.Context) {
 			return
 		}
 		args = append(args, "--", cleanPath)
+		filePath = cleanPath
 	}
 
 	output, err := runGit(dir, args...)
+	if err == nil && output == "" && turnID != "" && filePath != "" && !staged {
+		// An untracked file exists on disk but not in either tree used by git diff.
+		if untracked, listErr := runGit(dir, "--literal-pathspecs", "ls-files", "--others", "--exclude-standard", "--", filePath); listErr == nil && untracked != "" {
+			output, err = runGit(dir, "-c", "core.autocrlf=false", "-c", "core.safecrlf=false", "diff", "--no-index", "--", "/dev/null", filePath)
+			var exitErr *exec.ExitError
+			if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
+				err = nil
+			}
+		}
+	}
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Failed to get diff: " + err.Error()})
 		return

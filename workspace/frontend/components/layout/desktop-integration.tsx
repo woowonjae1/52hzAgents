@@ -114,7 +114,7 @@ export function DesktopIntegration() {
           window.dispatchEvent(new Event(COMMAND_PALETTE_EVENT));
           return;
         case 'settings':
-          h.openSettings('general');
+          h.openSettings();
           return;
         case 'toggle-sidebar':
           h.sidebarToggle();

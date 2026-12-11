@@ -36,6 +36,10 @@ export function getApiBaseUrl(): string {
       cachedApiBaseUrl = globalConfig.apiUrl;
       return globalConfig.apiUrl;
     }
+    if (process.env.NEXT_PUBLIC_API_URL) {
+      cachedApiBaseUrl = process.env.NEXT_PUBLIC_API_URL;
+      return cachedApiBaseUrl;
+    }
     if (window.location && window.location.origin && window.location.origin.startsWith('http')) {
       cachedApiBaseUrl = window.location.origin;
       return window.location.origin;

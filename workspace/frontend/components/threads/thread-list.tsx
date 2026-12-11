@@ -742,8 +742,8 @@ interface VirtualExpanderItem {
 type VirtualListItem = VirtualGroupHeaderItem | VirtualSessionItem | VirtualExpanderItem;
 
 export function ThreadList() {
-  const { loading, sessions, currentSessionId, setCurrentSessionId, agents, lastMessageBySession, activeSessionIds, completedSessionIds, updateSession, moveSessionToFolder, renameSession, dmConversations, createSession, userSentMessageTimestamps, recordUserMessageSent } = useWorkspace();
-  const { sidebarToggle, isMobile, openMobileDetail, setViewMode, viewMode } = useLayout();
+  const { loading, sessions, currentSessionId, setCurrentSessionId, agents, lastMessageBySession, activeSessionIds, completedSessionIds, updateSession, moveSessionToFolder, renameSession, dmConversations, userSentMessageTimestamps } = useWorkspace();
+  const { sidebarToggle, isMobile, openMobileDetail, setViewMode, viewMode, openNewThread } = useLayout();
   const [searchQuery, setSearchQuery] = useState('');
   const [showSearch, setShowSearch] = useState(false);
   const [searchResults, setSearchResults] = useState<SearchHit[]>([]);
@@ -1158,16 +1158,7 @@ export function ThreadList() {
     }
   }, [currentSessionId, virtualListItems]);
 
-  const startChannel = async (dir: string | null) => {
-    try {
-      const session = await createSession({ workingDir: dir ?? undefined });
-      if (session?.sessionId) recordUserMessageSent(session.sessionId);
-      setViewMode('threads');
-      if (isMobile) openMobileDetail();
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Could not create the channel');
-    }
-  };
+  const startChannel = (workingDir: string | null) => openNewThread({ workingDir });
 
   // The OS folder dialog is opened by wwj on the desktop and can take a moment
   // to appear. Without this the button looked dead and people clicked it twice.
@@ -1316,8 +1307,7 @@ export function ThreadList() {
       // 'c' → create new conversation
       if (e.key === 'c' && !isChatArea) {
         e.preventDefault();
-        setViewMode('threads');
-        startChannel(null);
+        void openNewThread();
         return;
       }
 

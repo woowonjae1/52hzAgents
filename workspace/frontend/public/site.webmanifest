@@ -1,6 +1,6 @@
 {
-  "name": "52hzAgent Studio",
-  "short_name": "Workspace",
+  "name": "Workbench",
+  "short_name": "Workbench",
   "icons": [
     {
       "src": "/android-chrome-192x192.png",

@@ -5,6 +5,7 @@ import { ChatMessage } from './chat-message';
 import { IntermediateSteps } from './intermediate-steps';
 import { ThinkingMessage } from './thinking-message';
 import { isThinkingText } from './message-kinds';
+import { isApprovalExpired } from './approval-expiry';
 import { WorkingIndicator } from './working-indicator';
 import { AgentAvatar } from '@/components/agents/agent-avatar';
 import { Button } from '@/components/ui/button';
@@ -874,14 +875,7 @@ export function ChatMessages({ messages, agents, showAllSteps, className, scroll
                     const isRejected = approvalId ? approvalResponses.get(approvalId) === false : false;
                     const isAnswered = isApproved || isRejected;
 
-                    const isSubsequentInteraction = index !== groups.length - 1 && messages.slice(messages.indexOf(group.message) + 1).some(
-                      (m) => m.senderType === 'human' || m.senderType === 'user' || m.senderName === group.message.senderName
-                    );
-                    const isTimedOut = Boolean(
-                      group.message.createdAt &&
-                      Date.now() - new Date(group.message.createdAt).getTime() > 10 * 60 * 1000
-                    );
-                    const isExpired = Boolean(approvalRequest && !isAnswered && (isSubsequentInteraction || isTimedOut));
+                    const isExpired = Boolean(approvalRequest && !isAnswered && isApprovalExpired(group.message, messages, Date.now()));
 
                     const meta = group.message.metadata;
                     const hasCard =

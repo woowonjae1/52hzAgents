@@ -139,7 +139,7 @@ export function GlobalShortcuts() {
         }
         if (key === ',' && !e.shiftKey) {
           e.preventDefault();
-          h.openSettings('general');
+          h.openSettings();
           return;
         }
         if ((key === '/' || e.code === 'Slash') && !e.shiftKey) {

@@ -141,6 +141,7 @@ export interface ElectronBridge {
   hideQuickBar(): void;
   openMainWindow(route?: string): void;
   getAutostart(): Promise<boolean>;
+  hasEgoBrowserSkill?(): Promise<boolean | null>;
   setAutostart(enabled: boolean): Promise<boolean>;
   getApiUrl(): string;
   browseFolder(defaultPath?: string): Promise<string | null>;

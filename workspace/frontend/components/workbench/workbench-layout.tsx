@@ -10,9 +10,12 @@ import { SettingsView } from '@/components/settings/settings-view';
 import { AgentProfilePanel } from '@/components/agents/agent-profile-panel';
 import { DiffStudioPanel } from './diff-studio-panel';
 import { TerminalPanel } from './terminal-panel';
+import { TurnDiffPanel } from './turn-diff-panel';
 import { ReviewProvider } from '@/lib/review-context';
 import { DesktopAppBar } from '@/components/layout/desktop-app-bar';
 import { Hint } from '@/components/ui/hint';
+import { Button } from '@/components/ui/button';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
 import { X, FileDiff, Terminal } from 'lucide-react';
 
@@ -41,7 +44,11 @@ export function WorkbenchLayout({
     isSidebarResizing,
     isDetailExpanded,
     isAgentPanelOpen,
+    selectedAgentName,
     setActiveRightTab,
+    turnDiff,
+    openTurnDiff,
+    clearTurnDiff,
   } = useLayout();
 
   const { currentSessionId } = useWorkspace();
@@ -94,7 +101,7 @@ export function WorkbenchLayout({
 
               {isHome && <HomeDashboard />}
               {viewMode === 'settings' && <SettingsView />}
-              {isAgentPanelOpen && <AgentProfilePanel />}
+              {isAgentPanelOpen && <AgentProfilePanel key={selectedAgentName} />}
             </div>
 
             {/* Right Pane: Studio Inspector (Diff & Terminal) */}
@@ -116,56 +123,38 @@ export function WorkbenchLayout({
                   </div>
                 </Hint>
 
-                {/* Studio Header Bar: Diff & Terminal only */}
-                <div className="app-header justify-between px-3 shrink-0 flex-nowrap select-none">
-                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1">
-                    <button
-                      type="button"
-                      onClick={() => setActiveRightTab('diff')}
-                      className={cn(
-                        'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-2xs font-medium transition-colors shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer active:scale-95',
-                        effectiveStudioTab === 'diff'
-                          ? 'bg-surface3 text-foreground font-semibold border border-border'
-                          : 'text-foreground-muted hover:text-foreground hover:bg-surface2'
-                      )}
-                    >
-                      <FileDiff className="size-3.5" />
-                      <span>Diff</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setActiveRightTab('terminal')}
-                      className={cn(
-                        'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-2xs font-medium transition-colors shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer active:scale-95',
-                        effectiveStudioTab === 'terminal'
-                          ? 'bg-surface3 text-foreground font-semibold border border-border'
-                          : 'text-foreground-muted hover:text-foreground hover:bg-surface2'
-                      )}
-                    >
-                      <Terminal className="size-3.5" />
-                      <span>Terminal</span>
-                    </button>
+                <Tabs
+                  value={effectiveStudioTab ?? 'diff'}
+                  activationMode="manual"
+                  onValueChange={(value) => setActiveRightTab(value === 'terminal' ? 'terminal' : 'diff')}
+                  className="flex min-h-0 flex-1 flex-col"
+                >
+                  <div className="app-header shrink-0 flex-nowrap justify-between px-2.5 select-none">
+                    <TabsList aria-label="Studio views" className="h-full items-end">
+                      <TabsTrigger value="diff"><FileDiff className="size-3.5" />Diff</TabsTrigger>
+                      <TabsTrigger value="terminal"><Terminal className="size-3.5" />Terminal</TabsTrigger>
+                    </TabsList>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <Hint label="Close Studio (Esc)">
+                        <Button type="button" variant="ghost" mode="icon" size="sm" className="size-7" aria-label="Close Studio" onClick={handleCloseStudio}>
+                          <X className="size-3.5" />
+                        </Button>
+                      </Hint>
+                      <span className="desktop-only ms-1 me-0.5 h-4 w-px shrink-0 bg-border" aria-hidden />
+                    </div>
                   </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <Hint label="Close Studio (Esc)">
-                      <button
-                        type="button"
-                        aria-label="Close Studio"
-                        onClick={handleCloseStudio}
-                        className="size-7 rounded-lg hover:bg-surface2 text-foreground-muted hover:text-foreground flex items-center justify-center transition-colors shrink-0 cursor-pointer active:scale-95"
-                      >
-                        <X className="size-3.5" />
-                      </button>
-                    </Hint>
-                    <span className="desktop-only h-4 w-px bg-border/60 shrink-0 ms-1 me-0.5" aria-hidden />
-                  </div>
-                </div>
-
-                {/* Studio Content Pane */}
-                <div className="flex-1 min-h-0 overflow-hidden relative flex flex-col">
-                  {effectiveStudioTab === 'diff' && <DiffStudioPanel />}
-                  {effectiveStudioTab === 'terminal' && <TerminalPanel />}
-                </div>
+                  <TabsContent value="diff" className="flex-1 overflow-hidden">
+                    {turnDiff ? (
+                      <TurnDiffPanel
+                        key={turnDiff.turnId}
+                        selection={turnDiff}
+                        onBack={clearTurnDiff}
+                        onSelect={openTurnDiff}
+                      />
+                    ) : <DiffStudioPanel key={currentSessionId} />}
+                  </TabsContent>
+                  <TabsContent value="terminal" className="flex-1 overflow-hidden"><TerminalPanel /></TabsContent>
+                </Tabs>
               </aside>
             )}
           </div>

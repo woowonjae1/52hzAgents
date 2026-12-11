@@ -1,28 +1,31 @@
 'use client';
 
+import { PRODUCT_NAME, workspaceDisplayName } from '@/lib/branding';
+
 import * as React from 'react';
 import { useLayout } from './layout-context';
 import { useWorkspace } from '@/lib/workspace-context';
 
 export function WindowTitle() {
-  const { viewMode, settingsTab } = useLayout();
+  const { viewMode } = useLayout();
   const { workspace, sessions, currentSessionId } = useWorkspace();
 
   React.useEffect(() => {
-    const app = workspace?.name ? `${workspace.name} · 52hzAgents` : '52hzAgents';
+    const name = workspaceDisplayName(workspace?.name);
+    const app = name === PRODUCT_NAME ? PRODUCT_NAME : `${name} · ${PRODUCT_NAME}`;
 
     let subject: string | null = null;
     if (viewMode === 'threads') {
       const s = sessions.find((x) => x.sessionId === currentSessionId);
       subject = s?.title || (currentSessionId ? `#${currentSessionId.replace(/^channel\//, '')}` : 'Home');
     } else if (viewMode === 'settings') {
-      subject = settingsTab === 'agents' ? 'Agents' : 'Settings';
+      subject = 'Settings';
     } else {
       subject = 'Agents';
     }
 
     document.title = `${subject} — ${app}`;
-  }, [viewMode, settingsTab, workspace?.name, sessions, currentSessionId]);
+  }, [viewMode, workspace?.name, sessions, currentSessionId]);
 
   return null;
 }

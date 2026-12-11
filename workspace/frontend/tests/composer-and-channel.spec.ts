@@ -124,6 +124,19 @@ test.describe('Composer & Channel Header Regression Tests', () => {
     // Verify 1-click direct attachment (Paperclip) button is present
     const attachBtn = page.locator('button[aria-label="Attach file or image"]');
     await expect(attachBtn).toBeVisible();
+    const composer = page.getByRole('group', { name: 'Message composer' });
+    await expect(composer.getByRole('button', { name: 'Attach file or image' })).toBeVisible();
+    const picker = page.waitForEvent('filechooser');
+    await attachBtn.click();
+    await (await picker).setFiles({
+      name: 'notes.md',
+      mimeType: 'text/markdown',
+      buffer: Buffer.from('Local attachment preview'),
+    });
+    const removeFile = composer.getByRole('button', { name: 'Remove attachment notes.md' });
+    await expect(removeFile).toBeVisible();
+    await removeFile.click();
+    await expect(removeFile).toHaveCount(0);
 
     await expect(page.getByRole('button', { name: 'Toggle RFC deliberation' })).toHaveCount(0);
     await textarea.fill('@claude');
@@ -177,8 +190,8 @@ test.describe('Composer & Channel Header Regression Tests', () => {
     await page.goto('/default/', { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(1500);
 
-    // 1. Click New Session button in sidebar header to open a fresh workbench session
-    const newSessionBtn = page.locator('button[aria-label="New session"]');
+    // 1. The sidebar opens a draft without opening a setup dialog.
+    const newSessionBtn = page.getByRole('button', { name: /^New Session C$/i });
     await expect(newSessionBtn).toBeVisible();
     await newSessionBtn.click();
     await page.waitForTimeout(400);

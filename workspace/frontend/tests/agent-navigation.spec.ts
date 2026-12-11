@@ -81,24 +81,11 @@ test('Agent Team navigation and project selection reuse active sessions', async 
   const agentTeamHeading = page.locator('h1:has-text("Agent Team")');
   await expect(agentTeamHeading).toBeVisible();
 
-  // Verify Connect Agent and Open Chat buttons exist
-  const connectBtn = page.locator('button:has-text("Connect Agent")');
-  await expect(connectBtn).toBeVisible();
-
-  const openChatBtn = page.locator('button:has-text("Open Chat")');
-  await expect(openChatBtn).toBeVisible();
-
-  // 3. Click "Open Chat" to return to chat sessions
-  await openChatBtn.click();
-  await page.waitForTimeout(500);
-
-  // 4. Click the header's agent online badge to jump straight back to Agent Team
-  const headerAgentPill = page.locator('button[title="Open Agent Team Management"]');
-  if (await headerAgentPill.isVisible()) {
-    await headerAgentPill.click();
-    await page.waitForTimeout(500);
-    await expect(agentTeamHeading).toBeVisible();
-  }
+  await expect(page.getByRole('button', { name: 'Connect Agent', exact: true })).toBeVisible();
+  await page.getByRole('region', { name: 'Recent sessions' })
+    .getByRole('button', { name: /Architecture Planning/ }).first().click();
+  await expect(page.getByRole('heading', { name: 'Architecture Planning' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Manage thread agents' })).toBeVisible();
 
   const destinations = page.getByRole('navigation', { name: 'Workbench destinations' });
   await expect(destinations.getByRole('button', { name: /Skills|Automations/ })).toHaveCount(0);

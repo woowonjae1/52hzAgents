@@ -1,5 +1,7 @@
 'use client';
 
+import { PRODUCT_NAME } from '@/lib/branding';
+
 import * as React from 'react';
 import { MobileHeader } from './mobile-header';
 import { useLayout } from './layout-context';
@@ -12,7 +14,6 @@ import { SettingsView } from '@/components/settings/settings-view';
 import { HomeDashboard } from '@/components/home/home-dashboard';
 import { ConnectAgentDialog } from '@/components/connect/connect-agent-dialog';
 
-import { NewThreadDialogHost } from '@/components/threads/new-thread-dialog-host';
 import { DropzoneOverlay } from '@/components/files/dropzone-overlay';
 import { CommandPalette } from './command-palette';
 import { GlobalShortcuts } from './global-shortcuts';
@@ -45,7 +46,7 @@ export function WorkspaceLoadingScreen() {
       >
         <div className="flex items-center gap-2 px-5 shrink-0" style={{ height: 'var(--header-height)' }}>
           <SignalMark size={16} still className="shrink-0" />
-          <span className="text-2xs font-medium tracking-tight text-foreground-extra-muted">52hzAgents</span>
+          <span className="text-2xs font-medium tracking-tight text-foreground-extra-muted">{PRODUCT_NAME}</span>
         </div>
       </div>
       <div className="flex-1 min-w-0 flex flex-col">
@@ -79,6 +80,7 @@ function WrapperInner() {
     isMobile,
     viewMode,
     isAgentPanelOpen,
+    selectedAgentName,
     isSidebarOpen,
     setSidebarOpen,
     isDetailExpanded,
@@ -148,7 +150,7 @@ function WrapperInner() {
     return (
       <div className="flex flex-col h-screen h-dvh w-full bg-surface0 [&_.container-fluid]:px-5">
         <MobileHeader />
-        <div className="flex-1 min-h-0 pt-[var(--header-height-mobile)] pb-[env(safe-area-inset-bottom)]">
+        <div className="relative flex-1 min-h-0 pt-[var(--header-height-mobile)] pb-[env(safe-area-inset-bottom)]">
           {isHome ? (
             <div className="h-full mx-2 my-1.5 bg-card overflow-hidden border border-border dark:border-border rounded-xl shadow-sm">
               <HomeDashboard />
@@ -168,16 +170,15 @@ function WrapperInner() {
                   <ChatView />
                 </main>
               )}
-              {isAgentPanelOpen && <AgentProfilePanel />}
             </div>
           )}
         </div>
+        {isAgentPanelOpen && <AgentProfilePanel key={selectedAgentName} />}
         <GlobalShortcuts />
         <DesktopIntegration />
         <RealtimeStatus />
         <WindowTitle />
         <ErrorLogDialog />
-        <NewThreadDialogHost />
       </div>
     );
   }
@@ -198,7 +199,6 @@ function WrapperInner() {
       <RealtimeStatus />
       <WindowTitle />
       <ErrorLogDialog />
-      <NewThreadDialogHost />
       <DropzoneOverlay />
       <CommandPalette />
     </>

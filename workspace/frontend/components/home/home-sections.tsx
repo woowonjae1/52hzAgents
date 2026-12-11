@@ -109,10 +109,8 @@ export function NeedsAttentionPanel({
 
 export function RecentSessionsPanel({
   onOpenThread,
-  onNewSession,
 }: {
   onOpenThread: (sessionId: string) => void;
-  onNewSession: () => void;
 }) {
   const { sessions, agents, lastMessageBySession, activeSessionIds, renameSession, updateSession } = useWorkspace();
   const { rows: turnRows } = useAgentTurns();
@@ -153,13 +151,7 @@ export function RecentSessionsPanel({
       subtitle={recent.length === 0 ? 'Sessions you start appear here.' : 'Pick up where you left off.'}
     >
       {recent.length === 0 ? (
-        <div className="flex flex-col items-start gap-2">
-          <p className="text-xs text-foreground-extra-muted">No sessions yet.</p>
-          <Button variant="outline" size="sm" onClick={onNewSession}>
-            <SquarePen className="size-3.5" />
-            Describe a task
-          </Button>
-        </div>
+        <p className="text-xs text-foreground-extra-muted">No sessions yet.</p>
       ) : (
         <ul className="-mx-2 flex flex-col">
           {recent.map((s) => {

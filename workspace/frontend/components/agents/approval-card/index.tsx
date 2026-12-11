@@ -20,6 +20,9 @@ import { Input } from "@/components/motion/input";
 import { RadioGroup, RadioGroupItem } from "@/components/motion/radio";
 import { EASE_OUT, SPRING_SWAP } from "@/lib/ease";
 import { cn } from "@/lib/utils";
+import {
+  ApprovalItem, ApprovalItemActions, ApprovalItemContent, ApprovalItemHeader, ApprovalItemMedia, ApprovalItemTitle,
+} from "@/components/ui/ai-elements";
 import type {
   ApprovalCardAnswer,
   ApprovalCardAnswers,
@@ -49,27 +52,11 @@ function getStatusLabel(status: ApprovalCardStatus) {
 }
 
 function getStatusClass(status: ApprovalCardStatus) {
-  if (status === "approved" || status === "answered") {
-    return "text-emerald-600 dark:text-emerald-400";
-  }
-  if (status === "rejected") return "text-rose-600 dark:text-rose-400";
-  if (status === "changes-requested") {
-    return "text-amber-600 dark:text-amber-400";
-  }
-  return "text-muted-foreground";
+  return status === "rejected" ? "text-destructive" : "text-muted-foreground";
 }
 
 function getStatusBadgeClass(status: ApprovalCardStatus) {
-  if (status === "pending" || status === "changes-requested") {
-    return "border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400";
-  }
-  if (status === "submitting") {
-    return "border-blue-500/30 bg-blue-500/10 text-blue-600 dark:text-blue-400";
-  }
-  if (status === "approved" || status === "answered") {
-    return "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400";
-  }
-  return "border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400";
+  return status === "rejected" ? "bg-destructive/10 text-destructive" : "bg-muted text-muted-foreground";
 }
 
 function isAnswered(answer: ApprovalCardAnswer) {
@@ -284,22 +271,13 @@ export function ApprovalCard({
   };
 
   return (
-    <div
+    <ApprovalItem
       data-state={status}
       aria-busy={busy}
-      className={cn(
-        "w-full overflow-hidden rounded-2xl bg-muted p-4 text-sm",
-        className,
-      )}
+      className={cn("p-3", className)}
     >
-      <div className="flex items-start gap-3">
-        <span
-          aria-hidden="true"
-          className={cn(
-            "grid size-5 shrink-0 place-items-center text-muted-foreground",
-            getStatusClass(status),
-          )}
-        >
+      <ApprovalItemHeader className="flex-nowrap">
+        <ApprovalItemMedia className={getStatusClass(status)}>
           {busy ? (
             <LoaderCircle className={cn("size-4", !reduce && "animate-spin")} />
           ) : interactive ? (
@@ -313,15 +291,15 @@ export function ApprovalCard({
           ) : (
             <Check className="size-4" />
           )}
-        </span>
+        </ApprovalItemMedia>
 
-        <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 items-start gap-3">
-            <h3 className="min-w-0 flex-1 text-base font-medium leading-5 text-foreground">
+        <ApprovalItemContent>
+          <div className="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-1">
+            <ApprovalItemTitle className="min-w-24 flex-1">
               <ActionSwapRollText value={titleKey}>
                 {displayTitle}
               </ActionSwapRollText>
-            </h3>
+            </ApprovalItemTitle>
             {questionMode && interactive ? (
               <span className="shrink-0 text-xs tabular-nums text-muted-foreground/65">
                 {currentStep + 1}/{questions.length}
@@ -329,7 +307,7 @@ export function ApprovalCard({
             ) : (
               <span
                 className={cn(
-                  "shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors",
+                  "shrink-0 rounded-md px-1.5 py-0.5 text-2xs font-medium",
                   getStatusBadgeClass(status),
                 )}
               >
@@ -384,14 +362,14 @@ export function ApprovalCard({
             )}
 
             {questionMode ? (
-              <div className="mt-4 flex items-center gap-3">
+              <ApprovalItemActions className="mt-3 gap-2">
                 <Button
                   variant="ghost"
                   size="icon"
                   aria-label="Previous question"
                   disabled={busy || currentStep === 0}
                   onClick={() => setStep(currentStep - 1)}
-                  className="rounded-full"
+                  className="size-7"
                 >
                   <ArrowLeft className="size-4" />
                 </Button>
@@ -408,7 +386,7 @@ export function ApprovalCard({
                   }
                   disabled={busy || !isAnswered(currentAnswer)}
                   onClick={continueQuestion}
-                  className="ml-auto rounded-full"
+                  className="ml-auto"
                 >
                   {busy ? (
                     <LoaderCircle className={cn("size-4", !reduce && "animate-spin")} />
@@ -421,14 +399,13 @@ export function ApprovalCard({
                     <ArrowRight className="size-4" />
                   )}
                 </Button>
-              </div>
+              </ApprovalItemActions>
             ) : (
-              <div className="mt-4 flex flex-wrap items-center gap-2">
+              <ApprovalItemActions className="mt-3">
                 <Button
                   size="sm"
                   disabled={busy}
                   onClick={onApprove}
-                  className="rounded-full"
                 >
                   {approveLabel}
                 </Button>
@@ -438,7 +415,6 @@ export function ApprovalCard({
                     size="sm"
                     disabled={busy}
                     onClick={onRequestChanges}
-                    className="rounded-full"
                   >
                     Request changes
                   </Button>
@@ -449,12 +425,12 @@ export function ApprovalCard({
                     size="sm"
                     disabled={busy}
                     onClick={onReject}
-                    className="rounded-full text-muted-foreground hover:text-rose-600 dark:hover:text-rose-400"
+                    className="text-muted-foreground hover:text-destructive"
                   >
                     Reject
                   </Button>
                 ) : null}
-              </div>
+              </ApprovalItemActions>
             )}
           </AgentDisclosure>
 
@@ -485,8 +461,8 @@ export function ApprovalCard({
               )}
             </div>
           ) : null}
-        </div>
-      </div>
-    </div>
+        </ApprovalItemContent>
+      </ApprovalItemHeader>
+    </ApprovalItem>
   );
 }

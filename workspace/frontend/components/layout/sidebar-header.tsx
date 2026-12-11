@@ -1,25 +1,17 @@
 'use client';
 
+import { PRODUCT_NAME, workspaceDisplayName } from '@/lib/branding';
+
 import { Hint } from '@/components/ui/hint';
-import { PanelLeft, SquarePen } from 'lucide-react';
+import { PanelLeft } from 'lucide-react';
 import { useLayout } from './layout-context';
 import { SignalMark } from '@/components/brand/signal-mark';
 import { useWorkspace } from '@/lib/workspace-context';
-import { toast } from '@/lib/toast';
 
 export function SidebarHeader() {
-  const { sidebarToggle, setViewMode } = useLayout();
-  const { workspace, createSession, setCurrentSessionId } = useWorkspace();
-
-  const handleNewSession = async () => {
-    try {
-      const s = await createSession();
-      setCurrentSessionId(s.sessionId);
-      setViewMode('threads');
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Could not create new session');
-    }
-  };
+  const { sidebarToggle } = useLayout();
+  const { workspace } = useWorkspace();
+  const name = workspaceDisplayName(workspace?.name);
 
   return (
     <div
@@ -39,11 +31,11 @@ export function SidebarHeader() {
             <PanelLeft className="size-4" />
           </button>
         </Hint>
-        <SignalMark size={22} className="shrink-0" title="52hzAgents" />
+        <SignalMark size={22} className="shrink-0" title={PRODUCT_NAME} />
         <div className="flex items-center gap-1.5 min-w-0">
-          <Hint label={workspace?.name || '52hzAgents'}>
+          <Hint label={name}>
             <span className="text-sm font-bold tracking-tight text-foreground font-sans truncate">
-              {workspace?.name || '52hzAgents'}
+              {name}
             </span>
           </Hint>
           <Hint label="Workspace connected">
@@ -52,19 +44,6 @@ export function SidebarHeader() {
         </div>
       </div>
 
-      <div className="flex items-center gap-1 shrink-0">
-        <Hint label="New session (Ctrl+N)">
-          <button
-            type="button"
-            onClick={handleNewSession}
-            aria-label="New session"
-            data-no-drag
-            className="size-7 rounded-lg hover:bg-surface2 text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors cursor-pointer"
-          >
-            <SquarePen className="size-4" />
-          </button>
-        </Hint>
-      </div>
     </div>
   );
 }

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -152,5 +153,35 @@ func TestGetGitDiffHandler(t *testing.T) {
 	_ = json.Unmarshal(w3.Body.Bytes(), &resp3)
 	if resp3["turn_id"] != turn.ID {
 		t.Fatalf("expected turn_id %s in response, got %v", turn.ID, resp3["turn_id"])
+	}
+
+	// An execution may have a separate checkout while the session points at
+	// the original repository. Its file link must read the execution checkout.
+	isolated := initTestRepo(t)
+	writeRepoFile(t, isolated, "app.go", "package main\n\nfunc main() { println(\"isolated implementation\") }\n")
+	writeRepoFile(t, isolated, "new.md", "Only in the execution checkout\n")
+	if err := db.DB.Model(&turn).Update("working_dir", isolated).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name    string
+		channel string
+		file    string
+		code    int
+		body    string
+	}{
+		{"tracked file in execution checkout", ch.Name, "app.go", http.StatusOK, "isolated implementation"},
+		{"untracked file in execution checkout", ch.Name, "new.md", http.StatusOK, "Only in the execution checkout"},
+		{"different session", "other-session", "app.go", http.StatusNotFound, "not found in this session"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest("GET", "/v1/git/diff?network="+ws.ID+"&channel="+tc.channel+"&turn_id="+turn.ID+"&path="+tc.file, nil)
+			res := httptest.NewRecorder()
+			router.ServeHTTP(res, req)
+			if res.Code != tc.code || !strings.Contains(res.Body.String(), tc.body) {
+				t.Fatalf("unexpected response: %d %s", res.Code, res.Body.String())
+			}
+		})
 	}
 }

@@ -26,6 +26,7 @@ import { cn } from '@/lib/utils';
 import { toast } from '@/lib/toast';
 import type { AgentApproval, AgentLogEntry, AgentRuntime, CloudAgentConfig, AgentUsage } from '@/lib/types';
 import { isComposing } from '@/lib/ime';
+import { summarizeAgentTurns, useAgentTurns } from '@/lib/use-agent-turns';
 
 function fmtTokens(n?: number | null): string {
   if (!n || n <= 0) return '0';
@@ -42,13 +43,15 @@ function fmtWindow(n?: number | null): string {
 }
 
 export function AgentProfilePanel() {
-  const { selectedAgentName, setSelectedAgentName, isMobile, setViewMode, setActiveRightTab } = useLayout();
-  const { agents, refreshWorkspace, createSession } = useWorkspace();
+  const { selectedAgentName, setSelectedAgentName, isMobile, setActiveRightTab, openNewThread } = useLayout();
+  const { agents, refreshWorkspace, refreshAgents, workingAgentNames } = useWorkspace();
+  const { rows: turnRows } = useAgentTurns();
   const { isCopied, copyToClipboard } = useCopyToClipboard();
 
   const agent = agents.find((a) => a.agentName === selectedAgentName);
 
   const isCloud = agent?.agentType?.startsWith('cloud:') ?? false;
+  const [runtimeAction, setRuntimeAction] = useState<'connect' | 'stop' | null>(null);
   const [runtime, setRuntime] = useState<AgentRuntime | null>(null);
   const [logs, setLogs] = useState<AgentLogEntry[]>([]);
   const [approvals, setApprovals] = useState<AgentApproval[]>([]);
@@ -145,17 +148,19 @@ export function AgentProfilePanel() {
   }, [isCloud, agent?.agentName]);
 
   const [showRemoveConfirm, setShowRemoveConfirm] = useState(false);
-  const handleRemoveCloudAgent = useCallback(async () => {
+  const handleRemoveAgent = useCallback(async () => {
     if (!agent) return;
     try {
-      await workspaceApi.removeCloudAgent(agent.agentName);
-      toast.success(`Removed cloud agent "${agent.agentName}"`);
+      if (isCloud) await workspaceApi.removeCloudAgent(agent.agentName);
+      else await workspaceApi.removeAgent(agent.agentName);
+      toast.success(`Removed @${agent.agentName}`);
       setSelectedAgentName(null);
-      refreshWorkspace();
-    } catch {
-      toast.error('Failed to remove cloud agent');
+      await refreshAgents();
+    } catch (error) {
+      toast.error('Failed to remove agent');
+      throw error;
     }
-  }, [agent, setSelectedAgentName, refreshWorkspace]);
+  }, [agent, isCloud, refreshAgents, setSelectedAgentName]);
 
   // Inline API key update
   const [editingKey, setEditingKey] = useState(false);
@@ -230,16 +235,28 @@ export function AgentProfilePanel() {
     }
   }, [agent, refreshWorkspace]);
 
-  const handleStartThread = useCallback(async () => {
-    if (!agent) return;
-    await createSession({ master: agent.agentName, participants: [agent.agentName] });
-    setSelectedAgentName(null);
-    setViewMode('threads');
-  }, [agent, createSession, setSelectedAgentName, setViewMode]);
-
   if (!agent) return null;
 
   const isOnline = agent.status === 'online';
+  const turns = summarizeAgentTurns(turnRows, agent.agentName);
+  const isWorking = isOnline && (turns.reported ? turns.running.length > 0 : workingAgentNames.has(agent.agentName));
+  const handleRuntimeAction = async (action: 'connect' | 'stop') => {
+    setRuntimeAction(action);
+    try {
+      if (action === 'connect') {
+        await workspaceApi.launchAgent(agent.agentName);
+        toast.success(`@${agent.agentName} is starting`);
+        await refreshAgents();
+      } else {
+        await workspaceApi.sendAgentControl(agent.agentName, 'stop', { channel: turns.running[0]?.channelName });
+        toast.success(`Asked @${agent.agentName} to stop`);
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Agent action failed');
+    } finally {
+      setRuntimeAction(null);
+    }
+  };
 
   // Capitalize agent type for display (e.g. "claude" → "Claude", "cloud:openai" → "Cloud: OpenAI")
   const displayType = isCloud
@@ -271,7 +288,7 @@ export function AgentProfilePanel() {
       />
 
       {/* Panel — full-width on mobile, 320px sidebar on desktop */}
-      <div className={cn(
+      <div role="dialog" aria-label="Agent Profile" className={cn(
         'absolute top-0 right-0 bottom-0 bg-background border-l shadow-xl z-20 flex flex-col animate-in slide-in-from-right duration-200',
         isMobile ? 'left-0 w-full' : 'w-[320px]'
       )}>
@@ -301,7 +318,7 @@ export function AgentProfilePanel() {
                   isOnline ? 'bg-status-success/10 text-status-success' : 'bg-surface2 text-foreground-muted dark:text-foreground-extra-muted'
                 )}>
                   <span className={cn('size-1.5 rounded-full', isOnline ? 'bg-status-success' : 'bg-foreground-extra-muted')} />
-                  {agent.status}
+                  {isWorking ? 'working' : agent.status}
                 </span>
               </div>
             </div>
@@ -761,34 +778,44 @@ export function AgentProfilePanel() {
         <div className="px-3.5 py-3 border-t">
           <div className="flex gap-2">
             <button
-              onClick={handleStartThread}
+              type="button"
+              onClick={() => void openNewThread({ agentName: agent.agentName })}
               className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-border bg-surface1 hover:bg-surface2 text-foreground transition-colors"
             >
               <Plus className="size-3" />
-              Start a Channel
+              Start Chat
             </button>
-            {isCloud && (
-              <>
-                <Hint label="Remove cloud agent">
-                  <button
-                    onClick={() => setShowRemoveConfirm(true)}
-                    className="flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-border-accent text-status-danger hover:bg-surface3 transition-colors"
-                  >
-                    <Trash2 className="size-3" />
-                    Remove
-                  </button>
-                </Hint>
-                <ConfirmDialog
-                  open={showRemoveConfirm}
-                  onOpenChange={setShowRemoveConfirm}
-                  title="Remove Cloud Agent"
-                  description={`Are you sure you want to remove "${agent.agentName}"? Its saved configuration and credentials will be removed.`}
-                  confirmLabel="Remove"
-                  variant="destructive"
-                  onConfirm={handleRemoveCloudAgent}
-                />
-              </>
+            {!isCloud && !isOnline && (
+              <button type="button" disabled={runtimeAction !== null || agent.status === 'launching'}
+                onClick={() => void handleRuntimeAction('connect')} className="rounded-lg border px-2 py-2 text-xs disabled:opacity-50">
+                {runtimeAction === 'connect' || agent.status === 'launching' ? 'Starting…' : 'Reconnect'}
+              </button>
             )}
+            {isWorking && (
+              <button type="button" disabled={runtimeAction !== null}
+                onClick={() => void handleRuntimeAction('stop')} className="rounded-lg border px-2 py-2 text-xs disabled:opacity-50">
+                Stop
+              </button>
+            )}
+            <Hint label="Remove agent">
+              <button
+                type="button"
+                aria-label="Remove agent"
+                onClick={() => setShowRemoveConfirm(true)}
+                className="flex items-center justify-center rounded-lg border border-border-accent px-3 py-2 text-status-danger hover:bg-surface3"
+              >
+                <Trash2 className="size-3" />
+              </button>
+            </Hint>
+            <ConfirmDialog
+              open={showRemoveConfirm}
+              onOpenChange={setShowRemoveConfirm}
+              title={isCloud ? 'Remove Cloud Agent' : 'Remove Agent'}
+              targetName={agent.agentName}
+              description={isCloud ? 'Its saved configuration and credentials will be removed.' : 'The agent will be removed from this workspace.'}
+              confirmLabel="Remove"
+              onConfirm={handleRemoveAgent}
+            />
           </div>
         </div>
       </div>

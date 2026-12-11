@@ -80,6 +80,7 @@ export function ApprovalCard({ questions, status, answers, onSubmit, result, cla
 
   return (
     <BeuiApprovalCard
+      title="Agent question"
       questions={mapped}
       status={status}
       answers={beuiAnswers}

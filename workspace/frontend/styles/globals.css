@@ -6,17 +6,7 @@
 /** Dark Mode Variant **/
 @custom-variant dark (&:is(.dark *));
 
-/**
- * Paseo design tokens — 1:1 with paseo/packages/app/src/styles/theme.ts.
- *
- * `:root` is the light theme (no class needed — it's the default). `.dark`
- * below is the project's signature dark theme. The two share one structure —
- * same token names, same grouping — with `:root`'s values being `.dark`'s
- * with lightness inverted: white/near-white surfaces, near-black text, and
- * the accent flipped from light-fill/dark-text to dark-fill/light-text. This
- * is the ChatGPT light-mode pairing, not a separate palette design — if
- * `.dark` changes, mirror the change here rather than drifting the two apart.
- */
+/* Both themes share surface, selection, and status roles. */
 :root {
   /* Surfaces (layers) - Clean Porcelain */
   --surface0: var(--background);
@@ -41,10 +31,10 @@
     ground stays neutral. The tonal difference is what sells it as another
     substance; lightness alone just reads as a dimmer copy of the same one.
   */
-  --surface-sidebar: #f4f6f8;
-  --surface-sidebar-hover: color-mix(in oklab, #f4f6f8 92%, var(--foreground) 8%);
+  --surface-sidebar: #f1f4f7;
+  --surface-sidebar-hover: color-mix(in oklab, var(--surface-sidebar) 94%, var(--foreground) 6%);
   /* Pressed / selected-without-brand, one step beyond hover. */
-  --surface-sidebar-active: color-mix(in oklab, #f4f6f8 85%, var(--foreground) 15%);
+  --surface-sidebar-active: color-mix(in oklab, var(--surface-sidebar) 90%, var(--foreground) 10%);
   --surface-workspace: var(--background);
   /*
    * THE ONE GROUND FOR ANYTHING THAT FLOATS — dialog, sheet, dropdown, popover,
@@ -64,19 +54,19 @@
   --surface-overlay: var(--popover);
 
   /* Text */
-  --foreground: #09090b;
+  --foreground: #202731;
   --foreground-muted: var(--muted-foreground);
-  --foreground-extra-muted: color-mix(in oklab, var(--muted-foreground) 72%, transparent);
+  --foreground-extra-muted: #5d6b7b;
 
   /* Controls */
   --scrollbar-handle: color-mix(in oklab, var(--foreground) 18%, transparent);
 
   /* Borders - Hairline calibrated for crisp desktop boundaries */
-  --border: rgba(0, 0, 0, 0.075);
+  --border: rgb(31 49 68 / 0.12);
   --border-accent: color-mix(in oklab, var(--foreground) 16%, transparent);
-  --border-chrome: rgba(0, 0, 0, 0.10);
+  --border-chrome: rgb(31 49 68 / 0.16);
 
-  /* Brand — Modern Indigo/Monochrome */
+  /* Brand and selection */
   --accent: var(--primary);
   --accent-bright: var(--primary);
   --accent-foreground: var(--primary-foreground);
@@ -108,34 +98,9 @@
   /* Fill behind a selected row — tinted, not saturated. */
   --brand-subtle: color-mix(in oklab, var(--brand) 12%, transparent);
   --brand-border: color-mix(in oklab, var(--brand) 45%, transparent);
-
-  /*
-    -- The user's own bubble --
-
-    It used to be `bg-foreground` / `text-background`: a straight inversion,
-    which meant a white plate on the dark theme and a black one on the light.
-    That is the loudest thing either theme can produce, and it arrived on the
-    one element that repeats down the whole transcript.
-
-    The fill is the brand mark's colour instead -- the one picked in
-    Settings, Brand mark -- so "what I said" is marked by the same colour
-    that identifies the app, and it does NOT flip with the theme. A bubble
-    that changes colour when the theme changes is not an identity. Defined
-    once here and deliberately NOT overridden in `.dark`, which is what makes
-    that true.
-
-    88% toward black, not the mark colour neat. The mark is 26px and the
-    bubble is a filled plate several hundred px wide, so the same value reads
-    much heavier here; the step down also buys the white text its contrast on
-    the lighter presets (Amber is the binding one -- see the preset list in
-    lib/mark-color-store.ts).
-
-    The foreground is a literal white rather than `--background`, because
-    `--background` is the thing that flips. Everything inside the bubble keys
-    off `--bubble-user-foreground`, so there is one value to change.
-  */
-  --bubble-user: color-mix(in oklab, var(--signal-mark-body, #1c6ea4) 88%, black);
-  --bubble-user-foreground: #ffffff;
+  --selection: color-mix(in oklab, var(--selection-foreground) 8%, transparent);
+  --selection-foreground: #245980;
+  --selection-border: color-mix(in oklab, var(--selection-foreground) 28%, transparent);
 
   /* Semantic */
   --destructive: #e11d48;
@@ -144,19 +109,21 @@
   --success-foreground: #ffffff;
 
   /* Diff */
-  --diff-addition: #059669;
-  --diff-deletion: #e11d48;
+  --diff-addition: #256a50;
+  --diff-deletion: #963a4a;
+  --diff-addition-surface: #ecf5ef;
+  --diff-deletion-surface: #faefef;
 
   /* Status, full tier */
-  --status-success: #059669;
-  --status-danger: #e11d48;
-  --status-warning: #d97706;
+  --status-success: #256a50;
+  --status-danger: #963a4a;
+  --status-warning: #885419;
   --status-merged: #8b5cf6;
 
   /* Status, muted tier */
-  --status-muted-success: #d1fae5;
-  --status-muted-danger: #fee2e2;
-  --status-muted-warning: #fef3c7;
+  --status-muted-success: #e5f2ea;
+  --status-muted-danger: #f7e9eb;
+  --status-muted-warning: #f6eddf;
   --status-muted-merged: #ede9fe;
 
   /* Terminal */
@@ -184,24 +151,24 @@
   --terminal-bright-white: #09090b;
 
   /* Legacy aliases */
-  --background: #fafafa;
+  --background: #fcfcfd;
   --card: #ffffff;
-  --card-foreground: #09090b;
+  --card-foreground: var(--foreground);
   --popover: #ffffff;
-  --popover-foreground: #09090b;
+  --popover-foreground: var(--foreground);
   --primary: var(--brand);
   --primary-foreground: #ffffff;
-  --secondary: #f4f4f6;
-  --secondary-foreground: #09090b;
-  --muted: #f4f4f6;
-  --muted-foreground: #64748b;
-  --input: #f4f4f6;
+  --secondary: #edf1f5;
+  --secondary-foreground: var(--foreground);
+  --muted: #f2f4f7;
+  --muted-foreground: #526071;
+  --input: #dfe5ec;
   /*
     The focus ring is the first of the accent's three positions. It was
     near-black, which on this ground is indistinguishable from a border and
     left keyboard navigation with no visible thread to follow.
   */
-  --ring: var(--brand);
+  --ring: var(--selection-foreground);
   /*
     Precision desktop radius: 5px base for engineered crisp bevels.
   */
@@ -227,55 +194,48 @@
   --elevation-5: 0 24px 48px -12px rgb(9 9 11 / 0.18), 0 8px 16px -6px rgb(9 9 11 / 0.10), 0 0 0 1px rgb(9 9 11 / 0.09);
 }
 
-/**
- * Dark = Modern Obsidian AI Theme (Cursor / Claude / OpenBot inspired)
- * Deep obsidian blacks, subtle zinc layers, translucent luminous micro-borders.
- */
 .dark {
-  /* Surfaces (layers) - Precision Obsidian & Graphite depth */
-  --surface0: #0a0a0d;
-  --surface1: #111116;
-  --surface2: #17171e;
-  --surface3: #202029;
-  --surface4: #2a2a35;
-  --surface-diff-empty: #14141a;
+  /* Surfaces */
+  --surface0: var(--background);
+  --surface1: #15181d;
+  --surface2: var(--card);
+  --surface3: #242a33;
+  --surface4: #2e3641;
+  --surface-diff-empty: #171b21;
 
-  --surface-sidebar: #0e0e12;
-  --surface-sidebar-hover: #16161c;
-  --surface-sidebar-active: #1d1d25;
+  --surface-sidebar: #14171c;
+  --surface-sidebar-hover: #1d222a;
+  --surface-sidebar-active: #242b35;
   --surface-workspace: var(--background);
-  --surface-overlay: #191921;
+  --surface-overlay: var(--popover);
 
   /* Text */
-  --foreground: #f4f4f6;
-  --foreground-muted: #9494a0;
-  --foreground-extra-muted: rgba(148, 148, 160, 0.6);
+  --foreground: #edf0f4;
+  --foreground-muted: var(--muted-foreground);
+  --foreground-extra-muted: #8e9aab;
 
   /* Controls */
   --scrollbar-handle: rgba(255, 255, 255, 0.16);
 
   /* Borders - Precision Hairlines with Top-Lit Micro-edge */
-  --border: rgba(255, 255, 255, 0.075);
+  --border: rgb(208 222 241 / 0.12);
   --border-accent: rgba(255, 255, 255, 0.14);
-  --border-chrome: rgba(255, 255, 255, 0.11);
+  --border-chrome: rgb(208 222 241 / 0.17);
 
-  /* Brand — Luminous Monochrome + Subtle Violet Accent */
+  /* Brand and selection */
   --accent: var(--primary);
   --accent-bright: var(--primary);
   --accent-foreground: var(--primary-foreground);
 
-  /*
-    Brand accent, dark. `#1C6EA4` holds on white and goes muddy on obsidian —
-    at 13% luminance against a 3% ground there is not enough separation for a
-    12px label or a 1px ring. Same hue, lifted to where it reads, and the
-    subtle fill needs roughly half again the alpha for equivalent presence
-    against a dark ground.
-  */
+  /* The brand is customizable. Selection and focus use a contrast-paired blue. */
   --brand: var(--signal-mark-body, #1c6ea4);
   --brand-hover: color-mix(in oklab, var(--brand) 85%, white);
   --brand-foreground: #ffffff;
   --brand-subtle: color-mix(in oklab, var(--brand) 15%, transparent);
   --brand-border: color-mix(in oklab, var(--brand) 45%, transparent);
+  --selection: color-mix(in oklab, var(--selection-foreground) 11%, transparent);
+  --selection-foreground: #9abde3;
+  --selection-border: color-mix(in oklab, var(--selection-foreground) 27%, transparent);
 
   /* Semantic */
   --destructive: #fb7185;
@@ -284,19 +244,21 @@
   --success-foreground: #ffffff;
 
   /* Diff */
-  --diff-addition: #34d399;
-  --diff-deletion: #fb7185;
+  --diff-addition: #8cc7a8;
+  --diff-deletion: #e39ba5;
+  --diff-addition-surface: #192820;
+  --diff-deletion-surface: #302227;
 
   /* Status, full tier */
-  --status-success: #34d399;
-  --status-danger: #fb7185;
-  --status-warning: #fbbf24;
+  --status-success: #8cc7a8;
+  --status-danger: #e39ba5;
+  --status-warning: #e7bc81;
   --status-merged: #a78bfa;
 
   /* Status, muted tier */
-  --status-muted-success: rgba(52, 211, 153, 0.18);
-  --status-muted-danger: rgba(248, 113, 113, 0.18);
-  --status-muted-warning: rgba(251, 191, 36, 0.18);
+  --status-muted-success: #203128;
+  --status-muted-danger: #35262b;
+  --status-muted-warning: #342b20;
   --status-muted-merged: rgba(167, 139, 250, 0.18);
 
   /* Terminal */
@@ -324,19 +286,19 @@
   --terminal-bright-white: #ffffff;
 
   /* Legacy aliases */
-  --background: #09090b;
-  --card: #111115;
-  --card-foreground: #f4f4f6;
-  --popover: #18181e;
-  --popover-foreground: #f4f4f6;
+  --background: #101216;
+  --card: #1a1e24;
+  --card-foreground: var(--foreground);
+  --popover: #1c2027;
+  --popover-foreground: var(--foreground);
   --primary: var(--brand);
   --primary-foreground: #ffffff;
-  --secondary: #18181e;
-  --secondary-foreground: #f4f4f6;
-  --muted: #18181e;
-  --muted-foreground: #a1a1aa;
-  --input: #18181e;
-  --ring: var(--brand);
+  --secondary: #232933;
+  --secondary-foreground: var(--foreground);
+  --muted: #1b2027;
+  --muted-foreground: #a6b0bf;
+  --input: #2e3540;
+  --ring: var(--selection-foreground);
 
   /*
     Dark elevation with top-lit bevel edge.
@@ -346,6 +308,53 @@
   --elevation-3: inset 0 1px 0 0 rgb(255 255 255 / 0.12), 0 6px 16px -2px rgb(0 0 0 / 0.60), 0 2px 6px -2px rgb(0 0 0 / 0.40);
   --elevation-4: inset 0 1px 0 0 rgb(255 255 255 / 0.14), 0 14px 32px -8px rgb(0 0 0 / 0.70);
   --elevation-5: inset 0 1px 0 0 rgb(255 255 255 / 0.16), 0 24px 64px -16px rgb(0 0 0 / 0.85);
+}
+
+/* The transcript and composer use the official shadcn/ui neutral theme. */
+.ai-elements-theme {
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: var(--background);
+  --card-foreground: var(--foreground);
+  --popover: var(--background);
+  --popover-foreground: var(--foreground);
+  --primary: oklch(0.205 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: var(--primary);
+  --muted: var(--secondary);
+  --muted-foreground: oklch(0.556 0 0);
+  --accent: var(--secondary);
+  --accent-foreground: var(--secondary-foreground);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.922 0 0);
+  --input: var(--border);
+  --ring: oklch(0.708 0 0);
+  --surface0: var(--background);
+  --surface1: var(--card);
+  --surface2: var(--muted);
+  --surface3: color-mix(in oklab, var(--muted) 93%, var(--foreground));
+  --surface4: color-mix(in oklab, var(--muted) 86%, var(--foreground));
+  --surface-overlay: var(--popover);
+  --surface-diff-empty: var(--muted);
+  --foreground-muted: var(--muted-foreground);
+  --foreground-extra-muted: var(--muted-foreground);
+}
+
+.dark .ai-elements-theme {
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0);
+  --popover: var(--card);
+  --primary: oklch(0.922 0 0);
+  --primary-foreground: var(--card);
+  --secondary: oklch(0.269 0 0);
+  --secondary-foreground: var(--foreground);
+  --muted-foreground: oklch(0.708 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.556 0 0);
 }
 
 /** Theme Setup **/
@@ -396,8 +405,9 @@
   --color-brand-foreground: var(--brand-foreground);
   --color-brand-subtle: var(--brand-subtle);
   --color-brand-border: var(--brand-border);
-  --color-bubble-user: var(--bubble-user);
-  --color-bubble-user-foreground: var(--bubble-user-foreground);
+  --color-selection: var(--selection);
+  --color-selection-foreground: var(--selection-foreground);
+  --color-selection-border: var(--selection-border);
   --color-success: var(--success);
   --color-success-foreground: var(--success-foreground);
   --color-scrollbar-handle: var(--scrollbar-handle);
@@ -405,6 +415,8 @@
   /** Paseo — diff **/
   --color-diff-addition: var(--diff-addition);
   --color-diff-deletion: var(--diff-deletion);
+  --color-diff-addition-surface: var(--diff-addition-surface);
+  --color-diff-deletion-surface: var(--diff-deletion-surface);
 
   /** Paseo — status, full tier **/
   --color-status-success: var(--status-success);
@@ -1811,21 +1823,9 @@ textarea,
     0 0 0 1px rgba(255, 255, 255, 0.05);
 }
 
-/*
-  MENTION CHIPS INSIDE THE USER'S OWN BUBBLE.
-
-  The chip is a dark surface with the agent's identity colour as its text. On
-  the transcript that reads fine; inside the saturated user bubble it was a
-  dark-on-blue smudge whose label (often a blue identity colour) all but
-  vanished. In the bubble it takes the bubble's own language instead: a
-  translucent white plate and the bubble's foreground. The dot keeps the
-  identity colour, so which agent it is still reads at a glance.
-  `!important` on colour only, to beat the inline identity colour.
-*/
-.text-bubble-user-foreground .mention-chip {
-  background: rgb(255 255 255 / 0.16);
-  border-color: rgb(255 255 255 / 0.3);
-  color: var(--bubble-user-foreground) !important;
+.ai-elements-theme [data-slot='bubble'] .mention-chip {
+  background: var(--background);
+  color: var(--foreground) !important;
 }
 
 /*

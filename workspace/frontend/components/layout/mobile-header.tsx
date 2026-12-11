@@ -1,5 +1,7 @@
 'use client';
 
+import { workspaceDisplayName } from '@/lib/branding';
+
 import { Hint } from '@/components/ui/hint';
 import {
   Sheet,
@@ -44,9 +46,6 @@ export function MobileHeader() {
     openMobileList();
   };
 
-  // Open the shared agent picker so the user chooses who joins the new session.
-  const handleNewThread = () => openNewThread();
-
   return (
     <>
       <header className="fixed top-0 start-0 end-0 z-50 flex items-center shrink-0 bg-background/95 backdrop-blur-sm border-b h-[var(--header-height-mobile)]">
@@ -87,14 +86,14 @@ export function MobileHeader() {
             </div>
 
             <span className="text-sm font-medium truncate">
-              {workspace?.name || 'Workspace'}
+              {workspaceDisplayName(workspace?.name)}
             </span>
           </div>
 
           {/* Right: new session button */}
           <Hint label="New Session">
             <button
-              onClick={handleNewThread}
+              onClick={() => void openNewThread()}
               className="size-8 flex items-center justify-center rounded-lg bg-primary text-primary-foreground shrink-0"
             >
               <Plus className="size-4" />

@@ -14,6 +14,7 @@ import { workspaceApi } from '@/lib/api';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { composerPillClass } from '@/components/ai-elements/composer-pill';
+import type { AgentUsage } from '@/lib/types';
 import {
   currentModelFor,
   hydrateAgentModels,
@@ -112,6 +113,8 @@ export function AgentModelSwitcher({
   const [searchQuery, setSearchQuery] = React.useState('');
   const [activeCategory, setActiveCategory] = React.useState<string>('all');
   const [refreshing, setRefreshing] = React.useState(false);
+  const [efforts, setEfforts] = React.useState<Record<string, Pick<AgentUsage, 'available_efforts' | 'current_effort'>>>({});
+  const [switchingEffort, setSwitchingEffort] = React.useState(false);
 
   const onlineAgents = React.useMemo(
     () => agents.filter((a) => a.status === 'online'),
@@ -164,6 +167,12 @@ export function AgentModelSwitcher({
             hydrateAgentModels(name, {
               options: parseReportedModels(usage?.available_models),
               current: usage?.current_model,
+            });
+            setEfforts((previous) => {
+              const available = usage?.available_efforts;
+              const current = usage?.current_effort;
+              if (available === previous[name]?.available_efforts && current === previous[name]?.current_effort) return previous;
+              return { ...previous, [name]: { available_efforts: available, current_effort: current } };
             });
           } catch {
             // An agent that does not answer keeps whatever the store holds.
@@ -258,6 +267,8 @@ export function AgentModelSwitcher({
     return activeAgentName ? modelsFor(modelState, activeAgentName) : [];
   }, [modelState, activeAgentName]);
   const activeCurrentModel = activeAgentName ? currentModelFor(modelState, activeAgentName) : undefined;
+  const activeEffort = efforts[activeAgentName];
+  const effortOptions = parseReportedModels(activeEffort?.available_efforts);
 
   // Derive quick category filter tags for the currently selected agent
   const categories = React.useMemo(() => {
@@ -359,6 +370,19 @@ export function AgentModelSwitcher({
       setCurrentModel(targetAgentName, previousId);
       const detail = e instanceof Error && e.message ? `: ${e.message}` : '';
       toast.error(`@${targetAgentName} could not switch to ${modelName}${detail}`);
+    }
+  };
+
+  const handleSelectEffort = async (name: string, effort: string) => {
+    if (!effort) return;
+    setSwitchingEffort(true);
+    try {
+      await workspaceApi.sendAgentControl(name, 'set_effort', { effort });
+      setEfforts((previous) => ({ ...previous, [name]: { ...previous[name], current_effort: effort } }));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not set reasoning effort');
+    } finally {
+      setSwitchingEffort(false);
     }
   };
 
@@ -538,6 +562,21 @@ export function AgentModelSwitcher({
                     </button>
                   </Hint>
                 </div>
+
+                {effortOptions.length > 0 && (
+                  <label className="flex shrink-0 items-center justify-between gap-2 border-b px-3 py-2 text-2xs text-muted-foreground">
+                    Reasoning effort
+                    <select
+                      value={activeEffort?.current_effort || ''}
+                      disabled={switchingEffort}
+                      onChange={(event) => void handleSelectEffort(activeAgentName, event.target.value)}
+                      className="max-w-[55%] rounded-md border bg-surface0 px-2 py-1 text-foreground"
+                    >
+                      <option value="" disabled>Choose effort</option>
+                      {effortOptions.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
+                    </select>
+                  </label>
+                )}
 
                 {/* Search & Category Chips — only once there is a list to search */}
                 {manyModels && (

@@ -23,7 +23,10 @@ import {
   CitationStack,
 } from "@/components/agents/citations";
 import { AgentDisclosure } from "@/components/agents/agent-disclosure";
-import { EASE_OUT, SPRING_PRESS, SPRING_SWAP } from "@/lib/ease";
+import { MessageFooter } from "@/components/ui/ai-elements";
+import { Button } from "@/components/ui/button";
+import { Hint } from "@/components/ui/hint";
+import { EASE_OUT, SPRING_SWAP } from "@/lib/ease";
 import { cn } from "@/lib/utils";
 
 export type StreamingResponseStatus = "streaming" | "complete" | "error";
@@ -67,24 +70,21 @@ function ResponseAction({
   onClick: () => void;
   children: ReactNode;
 }) {
-  const reduce = useReducedMotion() ?? false;
-
   return (
-    <motion.button
-      type="button"
-      aria-label={label}
-      title={label}
-      aria-pressed={label === "Helpful" || label === "Not helpful" ? active : undefined}
-      onClick={onClick}
-      whileTap={reduce ? undefined : { scale: 0.9 }}
-      transition={SPRING_PRESS}
-      className={cn(
-        "grid size-7 place-items-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
-        active && "bg-muted text-foreground",
-      )}
-    >
-      {children}
-    </motion.button>
+    <Hint label={label}>
+      <Button
+        type="button"
+        variant="ghost"
+        mode="icon"
+        size="sm"
+        aria-label={label}
+        aria-pressed={label === "Helpful" || label === "Not helpful" ? active : undefined}
+        onClick={onClick}
+        className={cn("size-6", active && "bg-muted text-foreground")}
+      >
+        {children}
+      </Button>
+    </Hint>
   );
 }
 
@@ -182,9 +182,9 @@ export function StreamingResponse({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0 }}
             transition={{ duration: reduce ? 0.12 : 0.22, ease: EASE_OUT }}
-            className="mt-3"
+            className="mt-2"
           >
-            <div className={cn("flex items-center gap-0.5", actionsClassName)}>
+            <MessageFooter className={cn("gap-0.5", actionsClassName)}>
               {canCopy ? (
                 <ResponseAction
                   label={copied ? "Copied" : "Copy response"}
@@ -233,7 +233,7 @@ export function StreamingResponse({
                   </motion.span>
                 </button>
               ) : null}
-            </div>
+            </MessageFooter>
 
             {hasSources ? (
               <AgentDisclosure

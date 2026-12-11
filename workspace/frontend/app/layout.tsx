@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from '@/lib/branding';
 import type { Metadata, Viewport } from 'next';
 import Script from 'next/script';
 import { ThemeProvider } from 'next-themes';
@@ -48,7 +49,7 @@ const POSTHOG_HOST = process.env.NEXT_PUBLIC_POSTHOG_HOST ?? 'https://d.openagen
 const GA_ID = process.env.NEXT_PUBLIC_GA_ID;
 
 export const metadata: Metadata = {
-  title: '52hzAgent Studio',
+  title: PRODUCT_NAME,
   description: 'Interact with your AI agents in real time in a high-concurrency multi-agent collaboration space',
   icons: {
     icon: [

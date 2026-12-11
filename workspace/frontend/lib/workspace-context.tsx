@@ -225,7 +225,7 @@ interface WorkspaceContextValue {
   renameSession: (sessionId: string, title: string) => Promise<void>;
   updateSession: (sessionId: string, updates: { starred?: boolean; status?: string }) => Promise<void>;
   /** Rebind a thread to another project folder; `null` returns it to Direct chats. */
-  moveSessionToFolder: (sessionId: string, workingDir: string | null) => Promise<void>;
+  moveSessionToFolder: (sessionId: string, workingDir: string | null) => Promise<boolean>;
   addParticipant: (sessionId: string, agentName: string) => Promise<void>;
   removeParticipant: (sessionId: string, agentName: string) => Promise<void>;
   setSessionMaster: (sessionId: string, agentName: string) => Promise<void>;
@@ -347,7 +347,7 @@ export function WorkspaceProvider({
   draftSessionRef.current = draftSession;
   const pendingDeletedFileIdsRef = useRef<Set<string>>(new Set());
   // Extra create options the draft carries to the server (not session fields).
-  const draftCreateOptsRef = useRef<{ resumeFrom?: string }>({});
+  const draftCreateOptsRef = useRef<{ draftId: string; resumeFrom?: string } | null>(null);
   const [currentSessionId, _setCurrentSessionId] = useState<string | null>(() => {
     if (typeof window !== 'undefined' && workspaceId) {
       try {
@@ -1470,15 +1470,14 @@ export function WorkspaceProvider({
       // Only set a leader when one is explicitly requested (e.g. the
       // single-agent DM path); dynamic mode needs none.
       master: opts?.master ?? null,
-      // Home's setup picks the mode before the draft exists; the first send
-      // PATCHes any non-dynamic mode (materializeDraft).
+      // The first send persists any collaboration mode picked in the draft.
       orchestrationMode: opts?.orchestrationMode || 'dynamic',
       orchestrationInstruction: null,
       createdAt: new Date().toISOString(),
       lastEventAt: null,
       workingDir: opts?.workingDir ?? null,
     };
-    draftCreateOptsRef.current = { resumeFrom: opts?.resumeFrom };
+    draftCreateOptsRef.current = { draftId: draft.sessionId, resumeFrom: opts?.resumeFrom };
     setDraftSession(draft);
     setCurrentSessionId(draft.sessionId);
     return draft;
@@ -1512,12 +1511,15 @@ export function WorkspaceProvider({
     if (!draft || draft.sessionId !== draftId) {
       return Promise.reject(new Error('This new chat is no longer open'));
     }
+    const resumeFrom = draftCreateOptsRef.current?.draftId === draftId
+      ? draftCreateOptsRef.current.resumeFrom
+      : undefined;
     const promise = (async () => {
       let session = await workspaceApi.createChannel({
         title: draft.title || undefined,
         master: draft.master || undefined,
         participants: draft.participants,
-        resumeFrom: draftCreateOptsRef.current.resumeFrom,
+        resumeFrom,
       });
 
       // The folder binding and a non-default mode ride a separate PATCH --
@@ -1535,7 +1537,7 @@ export function WorkspaceProvider({
           await workspaceApi.updateChannel(session.sessionId, patch);
           session = { ...session, ...patch };
         } catch {
-          // Thread exists; an unapplied folder shows as its missing folder badge.
+          toast.error('Session created, but its folder or collaboration settings could not be saved');
         }
       }
 
@@ -1553,10 +1555,10 @@ export function WorkspaceProvider({
       // So was the Fix/Review profile (lib/agent-profiles).
       moveThreadProfile(draftId, session.sessionId);
 
-      capture('thread_created', { participant_count: draft.participants.length, has_resume: !!draftCreateOptsRef.current.resumeFrom, has_working_dir: !!draft.workingDir });
+      capture('thread_created', { participant_count: draft.participants.length, has_resume: !!resumeFrom, has_working_dir: !!draft.workingDir });
       setSessions((prev) => [session, ...prev]);
       setDraftSession((d) => (d && d.sessionId === draftId ? null : d));
-      draftCreateOptsRef.current = {};
+      if (draftCreateOptsRef.current?.draftId === draftId) draftCreateOptsRef.current = null;
       if (currentSessionIdRef.current === draftId) setCurrentSessionId(session.sessionId);
       return session.sessionId;
     })();
@@ -1664,6 +1666,7 @@ export function WorkspaceProvider({
           prev.map((s) => (s.sessionId === sessionId ? restored : s))
         );
       }
+      toast.error('Could not save collaboration settings');
     }
   }, []);
 
@@ -1678,23 +1681,26 @@ export function WorkspaceProvider({
   */
   const moveSessionToFolder = useCallback(async (sessionId: string, workingDir: string | null) => {
     if (isDraftSessionId(sessionId)) {
+      if (draftSessionRef.current?.sessionId !== sessionId) return false;
       setDraftSession((d) => (d && d.sessionId === sessionId ? { ...d, workingDir } : d));
-      return;
+      return true;
     }
     const previousSession = sessions.find((s) => s.sessionId === sessionId);
-    if (!previousSession) return;
-    if ((previousSession.workingDir ?? null) === workingDir) return;
+    if (!previousSession) return false;
+    if ((previousSession.workingDir ?? null) === workingDir) return true;
 
     setSessions((prev) =>
       prev.map((s) => (s.sessionId === sessionId ? { ...s, workingDir } : s))
     );
     try {
       await workspaceApi.updateChannel(sessionId, { workingDir: workingDir ?? '' });
+      return true;
     } catch (e) {
       setSessions((prev) =>
         prev.map((s) => (s.sessionId === sessionId ? previousSession : s))
       );
       toast.error(e instanceof Error ? e.message : 'Could not move that thread');
+      return false;
     }
   }, [sessions]);
 

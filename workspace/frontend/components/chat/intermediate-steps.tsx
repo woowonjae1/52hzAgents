@@ -545,7 +545,7 @@ const OPEN_TOOL_STATUSES = new Set(['', 'running', 'pending', 'in_progress']);
  * position, arguments and start time, and takes the end's status and summary.
  * Calls without an id, or with no reported end, pass through unchanged.
  */
-function resolveToolPairs(steps: WorkspaceMessage[]): WorkspaceMessage[] {
+export function resolveToolPairs(steps: WorkspaceMessage[]): WorkspaceMessage[] {
   const keyOf = (m: WorkspaceMessage) => {
     const id = m.metadata?.tool_call_id;
     return isToolCallMessage(m) && typeof id === 'string' && id ? `${m.senderName}\u0000${id}` : null;
@@ -575,12 +575,14 @@ function resolveToolPairs(steps: WorkspaceMessage[]): WorkspaceMessage[] {
       continue;
     }
     const endSummary = end.metadata?.tool_summary;
+    const output = end.metadata?.tool_output ?? end.metadata?.tool_result;
     out.push({
       ...m,
       metadata: {
         ...m.metadata,
         tool_status: end.metadata?.tool_status,
         ...(typeof endSummary === 'string' && endSummary ? { tool_summary: endSummary } : {}),
+        ...(output != null ? { tool_output: output } : {}),
       },
     });
   }

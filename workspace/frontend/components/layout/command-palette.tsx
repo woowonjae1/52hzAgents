@@ -388,10 +388,10 @@ export function CommandPalette() {
         id: 'act-new-chat',
         category: 'Actions',
         title: 'New Chat Session',
-        subtitle: 'Create a fresh thread in current project',
+        subtitle: 'Open a new chat draft',
         icon: <Plus className="size-4 text-foreground-muted" />,
-        shortcut: ['Ctrl', 'N'],
-        action: () => openNewThread(),
+        shortcut: ['C'],
+        action: () => void openNewThread(),
       },
       {
         id: 'act-diff-studio',

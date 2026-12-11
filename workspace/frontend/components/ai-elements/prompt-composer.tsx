@@ -1,5 +1,7 @@
 'use client';
 
+import { PRODUCT_NAME } from '@/lib/branding';
+
 import { Hint } from '@/components/ui/hint';
 import * as React from 'react';
 import {
@@ -27,21 +29,17 @@ import {
   Scale,
   MessageSquare,
   Trash2,
-  CornerDownLeft,
   Loader2,
 } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { useReviewOptional, buildAgentPromptWithReview } from '@/lib/review-context';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
-import { ActionSwapRollIcon } from '@/components/motion/action-swap-roll';
-import { Magnetic } from '@/components/motion/magnetic';
 import { cn } from '@/lib/utils';
 import { isComposing } from '@/lib/ime';
 import type { WorkspaceAgent, WorkspaceSession } from '@/lib/types';
 import { DEFAULT_AGENT_CATALOG, catalogAsOfflineAgents } from '@/lib/agent-catalog';
 import { AgentAvatar } from '@/components/agents/agent-avatar';
 import { AgentModelSwitcher } from '@/components/chat/agent-model-switcher';
-import { composerPillClass } from './composer-pill';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -54,7 +52,10 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useWorkspace } from '@/lib/workspace-context';
-import { browseForFolder, basename } from '@/components/chat/project-folder-picker';
+import { basename, ProjectFolderPicker, rememberWorkingDir } from '@/components/chat/project-folder-picker';
+import { Button } from '@/components/ui/button';
+import { PromptInputAddon, PromptInputGroup, PromptInputTextarea } from '@/components/ui/ai-elements';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog';
 import {
   loadThreadProfile,
   saveThreadProfile,
@@ -62,8 +63,6 @@ import {
   DEFAULT_PROFILE_ID,
   type AgentProfileId,
 } from '@/lib/agent-profiles';
-
-export type OrchestrationMode = 'dynamic' | 'master' | 'parallel';
 
 export interface PendingFile {
   file: File;
@@ -149,8 +148,6 @@ export interface PromptComposerProps {
   className?: string;
   agents?: WorkspaceAgent[];
   session?: WorkspaceSession;
-  onOrchestrationChange?: (updates: { mode?: OrchestrationMode; instruction?: string | null }) => void;
-  onMasterChange?: (agentName: string) => void;
   draft?: string;
   onDraftChange?: (draft: string) => void;
   onFocusChange?: (focused: boolean) => void;
@@ -169,8 +166,6 @@ function isImageFile(file: File): boolean {
 }
 
 /** See composer-pill.ts — shared with AgentModelSwitcher on the same row. */
-const pillButton = composerPillClass;
-
 export function PromptComposer({
   onSend,
   disabled,
@@ -180,8 +175,6 @@ export function PromptComposer({
   className,
   agents = [],
   session,
-  onOrchestrationChange,
-  onMasterChange,
   draft,
   onDraftChange,
   onFocusChange,
@@ -219,33 +212,37 @@ export function PromptComposer({
     (onlineAgents.length > 0 ? onlineAgents[0].agentName : null) ||
     agents[0]?.agentName ||
     'claude';
-  const [masterDropdownOpen, setMasterDropdownOpen] = React.useState(false);
 
   const { moveSessionToFolder } = useWorkspace();
   const currentFolder = workingDir || session?.workingDir || null;
-  const [browsingFolder, setBrowsingFolder] = React.useState(false);
+  const [folderOpen, setFolderOpen] = React.useState(false);
+  const [folderPath, setFolderPath] = React.useState('');
+  const [savingFolder, setSavingFolder] = React.useState(false);
 
-  const handlePickFolder = React.useCallback(async () => {
-    if (!session || browsingFolder) return;
-    setBrowsingFolder(true);
+  const handlePickFolder = () => {
+    setFolderPath(currentFolder ?? '');
+    setFolderOpen(true);
+  };
+
+  const handleSaveFolder = async () => {
+    if (!session || savingFolder) return;
+    const path = folderPath.trim();
+    if (!path) return;
+    setSavingFolder(true);
     try {
-      const chosen = await browseForFolder(currentFolder ?? undefined);
-      if (chosen) {
-        await moveSessionToFolder(session.sessionId, chosen);
-        toast.success(`Project folder set to ${basename(chosen)}`);
+      if (await moveSessionToFolder(session.sessionId, path)) {
+        rememberWorkingDir(path);
+        setFolderOpen(false);
       }
-    } catch {
-      toast.error('Failed to select project folder');
     } finally {
-      setBrowsingFolder(false);
+      setSavingFolder(false);
     }
-  }, [session, browsingFolder, currentFolder, moveSessionToFolder]);
+  };
 
   const handleRemoveFolder = React.useCallback(async () => {
     if (!session) return;
     try {
-      await moveSessionToFolder(session.sessionId, null);
-      toast.success('Project folder detached');
+      if (await moveSessionToFolder(session.sessionId, null)) toast.success('Project folder detached');
     } catch {
       toast.error('Failed to detach project folder');
     }
@@ -846,10 +843,10 @@ export function PromptComposer({
         className="relative flex w-full flex-col gap-1.5"
       >
         {isDragging && (
-          <div className="absolute inset-0 z-50 flex items-center justify-center rounded-[10px] border-2 border-dashed border-brand bg-background/85 backdrop-blur-xs pointer-events-none animate-in fade-in-0 duration-150">
+          <div className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center rounded-xl border-2 border-dashed border-ring bg-background/90 animate-in fade-in-0 duration-150">
             <div className="text-center">
-              <div className="mx-auto mb-1.5 size-9 rounded-full bg-brand/10 flex items-center justify-center">
-                <ImageIcon className="size-4 text-brand" />
+              <div className="mx-auto mb-1.5 flex size-9 items-center justify-center rounded-lg bg-muted">
+                <ImageIcon className="size-4 text-foreground" />
               </div>
               <p className="text-xs font-medium text-foreground">Drop files or images here</p>
             </div>
@@ -868,9 +865,9 @@ export function PromptComposer({
         {reviewCommentCount > 0 && review && (
           <div
             data-review-banner="true"
-            className="bg-brand/[0.06] border border-brand/25 rounded-md px-3 py-1.5 flex items-center gap-2.5 text-xs select-none"
+            className="flex items-center gap-2.5 rounded-md border border-border bg-muted px-3 py-1.5 text-xs select-none"
           >
-            <MessageSquare className="size-3.5 text-brand shrink-0" />
+            <MessageSquare className="size-3.5 shrink-0 text-muted-foreground" />
             <span className="text-foreground font-medium flex-1 truncate">
               {reviewCommentCount} {reviewCommentCount === 1 ? 'review comment' : 'review comments'} attached
             </span>
@@ -959,60 +956,54 @@ export function PromptComposer({
         {/* Top Header Bar (cdesktop SessionChatBox headerLeft + headerRight) */}
         {headerBar}
 
-        {/* Pending Files Previews */}
-        <AnimatePresence>
-          {pendingFiles.length > 0 && (
-            <motion.div
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: 'auto', opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              className="flex flex-wrap gap-2 py-0.5"
-            >
-              {pendingFiles.map((pf, idx) => (
-                <div
-                  key={idx}
-                  className="group/file relative flex items-center gap-2 p-1.5 pr-2 rounded-lg bg-surface1 border border-border/60"
-                >
-                  {pf.preview ? (
-                    <img
-                      src={pf.preview}
-                      alt={pf.file.name}
-                      className="size-6 rounded object-cover border border-border/60 shrink-0"
-                    />
-                  ) : (
-                    <span className="size-6 rounded bg-surface3 border border-border/60 flex items-center justify-center shrink-0 text-muted-foreground">
-                      <FileIcon className="size-3.5" />
-                    </span>
-                  )}
-                  <span className="max-w-[120px] truncate text-2xs font-medium text-foreground">
-                    {pf.file.name}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => removeFile(idx)}
-                    className="size-4 rounded-full bg-foreground text-background flex items-center justify-center hover:opacity-80 shadow-xs"
+        <PromptInputGroup aria-label="Message composer" className={cn(reviewCommentCount > 0 && 'border-ring bg-muted/50')}>
+          {/* Pending Files Previews */}
+          <AnimatePresence>
+            {pendingFiles.length > 0 && (
+              <motion.div
+                initial={{ height: 0, opacity: 0 }}
+                animate={{ height: 'auto', opacity: 1 }}
+                exit={{ height: 0, opacity: 0 }}
+                className="flex flex-wrap gap-2 px-3 pt-2"
+              >
+                {pendingFiles.map((pf, idx) => (
+                  <div
+                    key={idx}
+                    data-slot="attachment"
+                    className="flex max-w-full min-w-0 items-center gap-2 rounded-lg border border-border bg-card p-1.5"
                   >
-                    <X className="size-2.5" />
-                  </button>
-                </div>
-              ))}
-            </motion.div>
-          )}
-        </AnimatePresence>
+                    {pf.preview ? (
+                      <img
+                        src={pf.preview}
+                        alt=""
+                        className="size-7 shrink-0 rounded-md object-cover"
+                      />
+                    ) : (
+                      <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+                        <FileIcon className="size-3.5" />
+                      </span>
+                    )}
+                    <span className="max-w-[120px] truncate text-2xs font-medium text-foreground">
+                      {pf.file.name}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      mode="icon"
+                      size="sm"
+                      aria-label={`Remove attachment ${pf.file.name}`}
+                      onClick={() => removeFile(idx)}
+                      className="size-6"
+                    >
+                      <X className="size-3" />
+                    </Button>
+                  </div>
+                ))}
+              </motion.div>
+            )}
+          </AnimatePresence>
 
-        {/* Textarea Card — the ONLY bordered element (cdesktop ChatBoxBase) */}
-        <div
-          className={cn(
-            'relative rounded-lg border pl-3.5 pr-9 py-2.5 transition-all duration-150',
-            'bg-surface1/90 backdrop-blur-md shadow-xs',
-            'dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08),0_1px_3px_0_rgba(0,0,0,0.35)]',
-            reviewCommentCount > 0
-              ? 'border-brand bg-brand/[0.05] ring-1 ring-brand/20'
-              : 'border-border/80 focus-within:border-brand/60 focus-within:ring-1 focus-within:ring-brand/20',
-            isWorking && 'border-brand/50 ring-1 ring-brand/25'
-          )}
-        >
-          <textarea
+          <PromptInputTextarea
             ref={textareaRef}
             data-chat-input="true"
             value={message}
@@ -1033,245 +1024,221 @@ export function PromptComposer({
                 ? (disabledReason || 'Connect an agent to start chatting…')
                 : reviewCommentCount > 0
                   ? 'Add an optional summary or press Enter to send review comments…'
-                  : 'Message 52hzAgents… (@ for agents)'
+                  : `Message ${PRODUCT_NAME}… (@ for agents)`
             }
             disabled={disabled}
             rows={1}
-            className="scrollbar-hide block w-full resize-none overflow-y-auto bg-transparent text-xs sm:text-[13px] leading-relaxed text-foreground placeholder:text-muted-foreground/50 focus:outline-hidden disabled:opacity-50 min-h-[28px]"
           />
 
-          {/* Bottom-right overlay inside textarea card (cdesktop editorOverlay) */}
-          <div className="absolute right-2.5 bottom-2.5 flex items-center">
-            {stopping ? (
-              <Loader2
-                className="size-3.5 text-foreground-muted animate-spin"
-                aria-hidden="true"
+          <PromptInputAddon>
+            <div
+              className="scrollbar-hide flex min-w-0 shrink items-center gap-1 overflow-x-auto"
+            >
+              <AgentModelSwitcher
+                agentName={masterAgentName}
+                participants={session?.participants}
+                sessionId={session?.sessionId}
               />
-            ) : isWorking ? (
-              <Hint label="Stop response">
-                <button
+
+              <Hint label="Attach file or image">
+                <Button
                   type="button"
-                  onClick={handleStopClick}
-                  aria-label="Stop response"
-                  title="Stop response"
-                  className="p-1 rounded text-foreground-muted hover:text-status-danger transition-colors cursor-pointer"
+                  variant="ghost"
+                  mode="icon"
+                  size="sm"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="size-7"
+                  aria-label="Attach file or image"
                 >
-                  <Square className="size-3.5 fill-current" aria-hidden="true" />
-                </button>
+                  <Paperclip className="size-3.5 shrink-0" />
+                </Button>
               </Hint>
-            ) : (
-              <CornerDownLeft
-                className="pointer-events-none size-3.5 text-foreground-extra-muted/60"
-                aria-hidden="true"
-              />
-            )}
-          </div>
-        </div>
 
-        {/* Footer — floats unbordered below the textarea (cdesktop ChatBoxBase ghost toolbar) */}
-        <div className="flex items-center justify-between gap-2 py-0.5 px-0.5 overflow-x-auto scrollbar-hide flex-nowrap">
-          <div
-            className={cn(
-              'flex items-center gap-1 min-w-0 shrink flex-nowrap overflow-x-auto scrollbar-hide',
-              '[&_button]:bg-transparent [&_button]:border-transparent',
-              '[&_button:hover]:bg-surface2'
-            )}
-          >
-            <AgentModelSwitcher
-              agentName={masterAgentName}
-              participants={session?.participants}
-              sessionId={session?.sessionId}
-            />
+              <DropdownMenu>
+                <Hint label="Add context (+)">
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      mode="icon"
+                      size="sm"
+                      className="size-7"
+                      aria-label="Add context"
+                    >
+                      <Plus className="size-3.5 shrink-0" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                </Hint>
+                <DropdownMenuContent align="start" side="top" sideOffset={8} className="ai-elements-theme w-52 p-1">
+                  <DropdownMenuLabel className="px-2 py-1 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                    Context
+                  </DropdownMenuLabel>
 
-            <Hint label="Attach file or image">
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className={cn(
-                  pillButton,
-                  'size-7 px-0 justify-center text-foreground-extra-muted hover:text-foreground transition-colors cursor-pointer active:scale-95',
-                  pendingFiles.length > 0 && '!bg-surface3 !text-primary !border-primary/30',
-                )}
-                aria-label="Attach file or image"
-              >
-                <Paperclip className="size-3.5 shrink-0" />
-              </button>
-            </Hint>
-
-            <DropdownMenu>
-              <Hint label="Add context (+)">
-                <DropdownMenuTrigger asChild>
-                  <button
-                    type="button"
-                    className={cn(
-                      pillButton,
-                      'size-7 px-0 justify-center text-foreground-extra-muted hover:text-foreground transition-colors cursor-pointer active:scale-95 data-[state=open]:!bg-surface3 data-[state=open]:text-foreground',
-                      pendingFiles.length > 0 && '!bg-surface3 !text-primary !border-primary/30',
-                    )}
-                    aria-label="Add context"
-                  >
-                    <Plus className="size-3.5 shrink-0" />
-                  </button>
-                </DropdownMenuTrigger>
-              </Hint>
-              <DropdownMenuContent align="start" side="top" sideOffset={8} className="w-52 p-1">
-                <DropdownMenuLabel className="px-2 py-1 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                  Context
-                </DropdownMenuLabel>
-
-                {/* Folder */}
-                <DropdownMenuSub>
-                  <DropdownMenuSubTrigger className="cursor-pointer gap-2.5 py-1.5 text-xs font-medium">
-                    <Folder className="size-4 text-muted-foreground shrink-0" />
-                    <span>Folder</span>
-                    {currentFolder && (
-                      <span className="ms-auto me-1 max-w-[80px] truncate text-[10px] text-muted-foreground font-mono">
-                        {basename(currentFolder)}
-                      </span>
-                    )}
-                  </DropdownMenuSubTrigger>
-                  <DropdownMenuSubContent className="w-56 p-1">
-                    <DropdownMenuLabel className="px-2 py-1 text-[11px] font-semibold text-muted-foreground">
-                      Project Workspace
-                    </DropdownMenuLabel>
-                    {currentFolder ? (
-                      <>
-                        <div className="px-2 py-1.5 text-[11px] text-muted-foreground font-mono truncate border-b border-border/40 mb-1">
-                          {currentFolder}
-                        </div>
+                  {/* Folder */}
+                  {session && <DropdownMenuSub>
+                    <DropdownMenuSubTrigger className="cursor-pointer gap-2.5 py-1.5 text-xs font-medium">
+                      <Folder className="size-4 text-muted-foreground shrink-0" />
+                      <span>Folder</span>
+                      {currentFolder && (
+                        <span className="ms-auto me-1 max-w-[80px] truncate text-[10px] text-muted-foreground font-mono">
+                          {basename(currentFolder)}
+                        </span>
+                      )}
+                    </DropdownMenuSubTrigger>
+                    <DropdownMenuSubContent className="ai-elements-theme w-56 p-1">
+                      <DropdownMenuLabel className="px-2 py-1 text-[11px] font-semibold text-muted-foreground">
+                        Project Workspace
+                      </DropdownMenuLabel>
+                      {currentFolder ? (
+                        <>
+                          <div className="px-2 py-1.5 text-[11px] text-muted-foreground font-mono truncate border-b border-border/40 mb-1">
+                            {currentFolder}
+                          </div>
+                          <DropdownMenuItem
+                            onSelect={handlePickFolder}
+                            className="cursor-pointer gap-2 text-xs"
+                          >
+                            <FolderOpen className="size-3.5 text-muted-foreground" />
+                            <span>Change Folder…</span>
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            onClick={handleRemoveFolder}
+                            className="cursor-pointer gap-2 text-xs text-destructive focus:text-destructive"
+                          >
+                            <FolderMinus className="size-3.5" />
+                            <span>Detach Folder</span>
+                          </DropdownMenuItem>
+                        </>
+                      ) : (
                         <DropdownMenuItem
-                          onClick={handlePickFolder}
+                          onSelect={handlePickFolder}
                           className="cursor-pointer gap-2 text-xs"
                         >
                           <FolderOpen className="size-3.5 text-muted-foreground" />
-                          <span>Change Folder…</span>
+                          <span>Select Working Directory…</span>
+                        </DropdownMenuItem>
+                      )}
+                    </DropdownMenuSubContent>
+                  </DropdownMenuSub>}
+
+                  {/* Work Mode */}
+                  {session && (
+                    <DropdownMenuSub>
+                      <DropdownMenuSubTrigger className="cursor-pointer gap-2.5 py-1.5 text-xs font-medium">
+                        <Wrench className="size-4 text-muted-foreground shrink-0" />
+                        <span>Work Mode</span>
+                        <span className="ms-auto me-1 text-[10px] text-muted-foreground capitalize font-mono">
+                          {profileId === 'review' ? 'Review' : 'Fix'}
+                        </span>
+                      </DropdownMenuSubTrigger>
+                      <DropdownMenuSubContent className="ai-elements-theme w-52 p-1">
+                        <DropdownMenuLabel className="px-2 py-1 text-[11px] font-semibold text-muted-foreground">
+                          Agent Permissions
+                        </DropdownMenuLabel>
+                        <DropdownMenuItem
+                          onClick={() => {
+                            setProfileId('fix');
+                            saveThreadProfile(session.sessionId, 'fix');
+                          }}
+                          className="cursor-pointer gap-2 py-1.5 text-xs"
+                        >
+                          <Wrench className="size-3.5 text-muted-foreground shrink-0" />
+                          <div className="min-w-0 flex-1">
+                            <div className="font-medium text-foreground">Edit (Fix)</div>
+                            <div className="text-[10px] text-muted-foreground">Agents can modify files</div>
+                          </div>
+                          {profileId !== 'review' && <Check className="ms-auto size-3.5 text-primary shrink-0" />}
                         </DropdownMenuItem>
                         <DropdownMenuItem
-                          onClick={handleRemoveFolder}
-                          className="cursor-pointer gap-2 text-xs text-destructive focus:text-destructive"
+                          onClick={() => {
+                            setProfileId('review');
+                            saveThreadProfile(session.sessionId, 'review');
+                          }}
+                          className="cursor-pointer gap-2 py-1.5 text-xs"
                         >
-                          <FolderMinus className="size-3.5" />
-                          <span>Detach Folder</span>
+                          <BookOpen className="size-3.5 text-muted-foreground shrink-0" />
+                          <div className="min-w-0 flex-1">
+                            <div className="font-medium text-foreground">Read-only (Review)</div>
+                            <div className="text-[10px] text-muted-foreground">Agents cannot edit files</div>
+                          </div>
+                          {profileId === 'review' && <Check className="ms-auto size-3.5 text-primary shrink-0" />}
                         </DropdownMenuItem>
-                      </>
-                    ) : (
-                      <DropdownMenuItem
-                        onClick={handlePickFolder}
-                        className="cursor-pointer gap-2 text-xs"
-                      >
-                        <FolderOpen className="size-3.5 text-muted-foreground" />
-                        <span>Select Working Directory…</span>
-                      </DropdownMenuItem>
-                    )}
-                  </DropdownMenuSubContent>
-                </DropdownMenuSub>
+                      </DropdownMenuSubContent>
+                    </DropdownMenuSub>
+                  )}
 
-                {/* Work Mode */}
-                {session && (
-                  <DropdownMenuSub>
-                    <DropdownMenuSubTrigger className="cursor-pointer gap-2.5 py-1.5 text-xs font-medium">
-                      <Wrench className="size-4 text-muted-foreground shrink-0" />
-                      <span>Work Mode</span>
-                      <span className="ms-auto me-1 text-[10px] text-muted-foreground capitalize font-mono">
-                        {profileId === 'review' ? 'Review' : 'Fix'}
-                      </span>
-                    </DropdownMenuSubTrigger>
-                    <DropdownMenuSubContent className="w-52 p-1">
-                      <DropdownMenuLabel className="px-2 py-1 text-[11px] font-semibold text-muted-foreground">
-                        Agent Permissions
-                      </DropdownMenuLabel>
-                      <DropdownMenuItem
-                        onClick={() => {
-                          setProfileId('fix');
-                          saveThreadProfile(session.sessionId, 'fix');
-                        }}
-                        className="cursor-pointer gap-2 py-1.5 text-xs"
-                      >
-                        <Wrench className="size-3.5 text-muted-foreground shrink-0" />
-                        <div className="min-w-0 flex-1">
-                          <div className="font-medium text-foreground">Edit (Fix)</div>
-                          <div className="text-[10px] text-muted-foreground">Agents can modify files</div>
-                        </div>
-                        {profileId !== 'review' && <Check className="ms-auto size-3.5 text-primary shrink-0" />}
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        onClick={() => {
-                          setProfileId('review');
-                          saveThreadProfile(session.sessionId, 'review');
-                        }}
-                        className="cursor-pointer gap-2 py-1.5 text-xs"
-                      >
-                        <BookOpen className="size-3.5 text-muted-foreground shrink-0" />
-                        <div className="min-w-0 flex-1">
-                          <div className="font-medium text-foreground">Read-only (Review)</div>
-                          <div className="text-[10px] text-muted-foreground">Agents cannot edit files</div>
-                        </div>
-                        {profileId === 'review' && <Check className="ms-auto size-3.5 text-primary shrink-0" />}
-                      </DropdownMenuItem>
-                    </DropdownMenuSubContent>
-                  </DropdownMenuSub>
-                )}
+                  <DropdownMenuSeparator />
 
-                <DropdownMenuSeparator />
-
-                {/* Mention Agent */}
-                <DropdownMenuItem
-                  onClick={() => {
-                    textareaRef.current?.focus();
-                    insertTextAtCursor('@');
-                  }}
-                  className="cursor-pointer gap-2.5 py-1.5 text-xs font-medium"
-                >
-                  <AtSign className="size-4 text-muted-foreground shrink-0" />
-                  <span>Mention Agent (@)</span>
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-            <input
-              ref={fileInputRef}
-              type="file"
-              multiple
-              className="hidden"
-              onChange={(e) => {
-                if (e.target.files && e.target.files.length > 0) {
-                  addFiles(e.target.files);
-                  e.target.value = '';
-                }
-              }}
-            />
-          </div>
-
-          <div className="flex min-w-0 items-center gap-2 shrink-0">
-            {(!isWorking || canSend) && (
-              <Magnetic strength={0.2}>
-                <Hint label={sendBlockedReason ? sendBlockedReason : isWorking ? 'Queue message (Enter)' : 'Send message (Enter)'}>
-                  <button
-                    type="button"
-                    onClick={handleSend}
-                    disabled={!canSend}
-                    className={cn(
-                      'relative flex items-center justify-center size-7 rounded-md shrink-0',
-                      'transition-all duration-150 select-none active:scale-95 desktop-tactile',
-                      canSend
-                        ? 'bg-brand text-brand-foreground hover:bg-brand-hover shadow-xs cursor-pointer dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.25)]'
-                        : 'bg-transparent text-foreground-extra-muted/40 cursor-not-allowed'
-                    )}
-                    aria-label={isWorking ? 'Queue message' : 'Send message'}
+                  {/* Mention Agent */}
+                  <DropdownMenuItem
+                    onClick={() => {
+                      textareaRef.current?.focus();
+                      insertTextAtCursor('@');
+                    }}
+                    className="cursor-pointer gap-2.5 py-1.5 text-xs font-medium"
                   >
-                    <ArrowUp className="size-3.5 stroke-[2.5]" />
-                  </button>
+                    <AtSign className="size-4 text-muted-foreground shrink-0" />
+                    <span>Mention Agent (@)</span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                className="hidden"
+                onChange={(e) => {
+                  if (e.target.files && e.target.files.length > 0) {
+                    addFiles(e.target.files);
+                    e.target.value = '';
+                  }
+                }}
+              />
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1.5">
+              {stopping ? (
+                <span role="status" aria-label="Stopping response" className="grid size-7 place-items-center">
+                  <Loader2 aria-hidden className="size-3.5 text-muted-foreground motion-safe:animate-spin" />
+                </span>
+              ) : isWorking && (
+                <Hint label="Stop response">
+                  <Button type="button" variant="outline" mode="icon" size="sm" className="size-7" onClick={handleStopClick} aria-label="Stop response">
+                    <Square className="size-3 fill-current" aria-hidden="true" />
+                  </Button>
                 </Hint>
-              </Magnetic>
-            )}
-          </div>
-        </div>
+              )}
+              {(!isWorking || canSend) && (
+                  <Hint label={sendBlockedReason ? sendBlockedReason : isWorking ? 'Queue message (Enter)' : 'Send message (Enter)'}>
+                    <Button
+                      type="button"
+                      mode="icon"
+                      size="sm"
+                      onClick={handleSend}
+                      disabled={!canSend}
+                      className="size-7 rounded-full shadow-none"
+                      aria-label={isWorking ? 'Queue message' : 'Send message'}
+                    >
+                      <ArrowUp className="size-3.5 stroke-[2.5]" />
+                    </Button>
+                  </Hint>
+              )}
+            </div>
+          </PromptInputAddon>
+        </PromptInputGroup>
       </div>
 
-      {/*
-        The workflow plan dialog is gone with the mode it configured. It wrote
-        `mode: 'workflow'`, which no longer exists — and the text it saved was
-        never read by anything but the router's own prompt.
-      */}
+      <Dialog open={folderOpen} onOpenChange={(open) => { if (!savingFolder) setFolderOpen(open); }}>
+        <DialogContent className="max-w-md">
+          <DialogTitle>Working directory</DialogTitle>
+          <DialogDescription>Set the folder that agents use for this session.</DialogDescription>
+          <ProjectFolderPicker value={folderPath} onChange={setFolderPath} />
+          <DialogFooter>
+            <Button type="button" variant="outline" disabled={savingFolder} onClick={() => setFolderOpen(false)}>Cancel</Button>
+            <Button type="button" disabled={savingFolder || !folderPath.trim()} onClick={() => void handleSaveFolder()}>Use folder</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -51,30 +51,7 @@ export function HomePanel({
   );
 }
 
-/** Small muted label over its value. */
-export function FieldLabel({ children, htmlFor }: { children: React.ReactNode; htmlFor?: string }) {
-  return (
-    <label htmlFor={htmlFor} className="mb-1 block text-2xs font-medium text-foreground-extra-muted">
-      {children}
-    </label>
-  );
-}
-
-/** A read-only value drawn like an input, for facts that are not editable here. */
-export function FieldValue({ children, className }: { children: React.ReactNode; className?: string }) {
-  return (
-    <div
-      className={cn(
-        'flex h-8 min-w-0 items-center gap-2 rounded-md border border-border bg-background px-2.5 text-xs text-foreground',
-        className,
-      )}
-    >
-      {children}
-    </div>
-  );
-}
-
-/** Online / working / offline, in the two accents the workspace spends on status. */
+/** Compact indicator shared by the agent roster. */
 export function StatusDot({ state, className }: { state: 'online' | 'working' | 'offline'; className?: string }) {
   return (
     <span

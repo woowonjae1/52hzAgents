@@ -10,6 +10,9 @@ import {
   MoreHorizontal,
   Filter,
   Download,
+  Users,
+  GitFork,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { useLayout } from '@/components/layout/layout-context';
 import { Hint } from '@/components/ui/hint';
@@ -18,8 +21,15 @@ import {
   DropdownMenu,
   DropdownMenuTrigger,
   DropdownMenuContent,
+  DropdownMenuCheckboxItem,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
 } from '@/components/ui/dropdown-menu';
 import { headerIconButtonClass } from '@/components/headers/header-chip';
 import { stripTitleMentions } from '@/lib/thread-title';
@@ -53,6 +63,10 @@ export interface ChannelHeaderProps {
   filterActive: boolean;
   exporting: boolean;
   onRenameSession: (title: string) => Promise<void>;
+  onParticipantChange: (agentName: string, included: boolean) => void;
+  onLeaderChange: (agentName: string) => void;
+  onOrchestrationChange: (mode: string) => void;
+  onResumeSession: () => void;
   onToggleFilter: () => void;
   onToggleStudio: () => void;
   onOpenProjectWorkspace: () => void;
@@ -76,6 +90,10 @@ export function ChannelHeader({
   filterActive,
   exporting,
   onRenameSession,
+  onParticipantChange,
+  onLeaderChange,
+  onOrchestrationChange,
+  onResumeSession,
   onToggleFilter,
   onToggleStudio,
   onOpenProjectWorkspace,
@@ -84,7 +102,8 @@ export function ChannelHeader({
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState('');
   const titleInputRef = useRef<HTMLInputElement>(null);
-  const { openSettings } = useLayout();
+  const { openAgentConnect } = useLayout();
+  const agentCount = sessionParticipants.length || agents.length;
 
   const startEditingTitle = () => {
     if (isDM) return;
@@ -154,33 +173,76 @@ export function ChannelHeader({
                   · {basename(currentSessionWorkingDir)}
                 </span>
               )}
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  openSettings('agents');
-                }}
-                className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-surface2/60 hover:bg-surface3 border border-border/60 text-[10.5px] font-medium text-foreground-muted hover:text-foreground transition-all desktop-tactile cursor-pointer select-none shrink-0"
-                title="Manage Agents"
-              >
-                <span className="size-1.5 rounded-full bg-status-success animate-pulse shrink-0" />
-                <span>
-                  {(() => {
-                    const total = sessionParticipants.length > 0 ? sessionParticipants.length : agents.length;
-                    if (activeHeaderAgents.length > 0) {
-                      return activeHeaderAgents.length === total
-                        ? `${total} agent${total > 1 ? 's' : ''}`
-                        : `${activeHeaderAgents.length}/${total} online`;
-                    }
-                    if (total > 0) {
-                      return `${total} agent${total > 1 ? 's' : ''} (offline)`;
-                    }
-                    return 'no agents';
-                  })()}
-                </span>
-              </button>
             </div>
           </Hint>
+        )}
+
+        {!isDM && currentSession && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                data-no-drag
+                className={cn(headerIconButtonClass, 'w-auto shrink-0 gap-1.5 px-2')}
+                aria-label="Manage thread agents"
+                title="Manage thread agents"
+              >
+                <Users className="size-3.5" />
+                <span className="text-2xs tabular-nums">{activeHeaderAgents.length}/{agentCount}</span>
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-48 overflow-y-auto">
+              {agents.length === 0 ? (
+                <DropdownMenuItem onSelect={openAgentConnect}>Connect Agent</DropdownMenuItem>
+              ) : (
+                <>
+                  <DropdownMenuLabel>
+                    Participants
+                    {sessionParticipants.length === 0 && (
+                      <span className="block text-2xs font-normal text-muted-foreground">Open to all agents</span>
+                    )}
+                  </DropdownMenuLabel>
+                  {agents.map((agent) => (
+                    <DropdownMenuCheckboxItem
+                      key={agent.agentName}
+                      checked={sessionParticipants.includes(agent.agentName)}
+                      onCheckedChange={(included) => onParticipantChange(agent.agentName, included)}
+                    >
+                      <span className="truncate">{agent.agentName}</span>
+                      <span className="ml-auto pl-3 text-2xs text-muted-foreground">{agent.status === 'online' ? 'Online' : 'Offline'}</span>
+                    </DropdownMenuCheckboxItem>
+                  ))}
+                  <DropdownMenuSeparator />
+                  <DropdownMenuSub>
+                    <DropdownMenuSubTrigger><Crown className="size-3.5" /> Set leader</DropdownMenuSubTrigger>
+                    <DropdownMenuSubContent className="max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto">
+                      <DropdownMenuRadioGroup value={currentSession.master ?? ''} onValueChange={onLeaderChange}>
+                        {agents.map((agent) => (
+                          <DropdownMenuRadioItem key={agent.agentName} value={agent.agentName}>
+                            {agent.agentName}
+                          </DropdownMenuRadioItem>
+                        ))}
+                      </DropdownMenuRadioGroup>
+                    </DropdownMenuSubContent>
+                  </DropdownMenuSub>
+                  <DropdownMenuSub>
+                    <DropdownMenuSubTrigger>
+                      <SlidersHorizontal className="size-3.5" /> Collaboration mode
+                    </DropdownMenuSubTrigger>
+                    <DropdownMenuSubContent>
+                      <DropdownMenuRadioGroup value={currentSession.orchestrationMode || 'dynamic'} onValueChange={onOrchestrationChange}>
+                        <DropdownMenuRadioItem value="dynamic">Automatic routing</DropdownMenuRadioItem>
+                        <DropdownMenuRadioItem value="master" disabled={!currentSession.master}>
+                          {currentSession.master ? 'Leader-led' : 'Leader-led · set a leader first'}
+                        </DropdownMenuRadioItem>
+                        <DropdownMenuRadioItem value="parallel">Parallel</DropdownMenuRadioItem>
+                      </DropdownMenuRadioGroup>
+                    </DropdownMenuSubContent>
+                  </DropdownMenuSub>
+                </>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
         )}
 
         <span className="ml-auto" aria-hidden />
@@ -223,6 +285,12 @@ export function ChannelHeader({
             </Hint>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-52">
+            {!isDM && currentSession && !isDraftSessionId(currentSessionId) && (
+              <DropdownMenuItem onSelect={onResumeSession}>
+                <GitFork className="size-4 mr-2 text-foreground-muted" />
+                <span>Continue in new session</span>
+              </DropdownMenuItem>
+            )}
             {currentSessionWorkingDir && (
               <>
                 <DropdownMenuItem onClick={onOpenProjectWorkspace}>

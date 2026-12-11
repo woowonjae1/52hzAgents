@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from '@/lib/branding';
 /**
  * Conversation → Markdown export.
  *
@@ -68,7 +69,7 @@ export function messagesToMarkdown(
   if (meta.participants && meta.participants.length > 0) {
     front.push(`**Participants**: ${meta.participants.join(', ')}`);
   }
-  front.push(`**Exported**: ${formatTimestamp(meta.exportedAt || new Date())} · 52hzAgents`);
+  front.push(`**Exported**: ${formatTimestamp(meta.exportedAt || new Date())} · ${PRODUCT_NAME}`);
   out.push(front.map((line) => `> ${line}`).join('\n'));
   out.push('');
   out.push('---');

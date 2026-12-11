@@ -156,7 +156,7 @@ export function DesktopAppBar() {
       aria-label="Desktop App Rail"
       className={cn(
         'hidden md:flex fixed top-0 bottom-0 start-0 z-30 flex-col items-center justify-between',
-        'w-[var(--dock-width,48px)] py-2.5 px-1 bg-surface-sidebar dark:bg-[#0c0d12] border-r border-border-chrome select-none'
+        'w-[var(--dock-width,48px)] py-2.5 px-1 bg-surface-sidebar border-r border-border-chrome select-none'
       )}
       style={{
         width: 'var(--dock-width, 48px)',
@@ -182,7 +182,7 @@ export function DesktopAppBar() {
                 className={cn(
                   'size-9 rounded-xl flex items-center justify-center transition-all duration-150 cursor-pointer active:scale-95',
                   isAllWorkspacesActive
-                    ? 'bg-primary/20 text-primary border border-primary/40 shadow-xs'
+                    ? 'bg-selection text-selection-foreground border border-selection-border'
                     : 'text-foreground-muted hover:text-foreground hover:bg-surface2'
                 )}
               >

@@ -82,9 +82,7 @@ interface ProjectFolderPickerProps {
   helperText?: string;
 }
 
-/** Directory field with a native-OS "Browse…" button and recently-used
- * shortcuts, shared by the new-thread dialog and the landing panel's project
- * step so the wwj-browse logic only lives in one place. */
+/** Directory input with native browsing and recently used paths. */
 export function ProjectFolderPicker({ value, onChange, placeholder, helperText }: ProjectFolderPickerProps) {
   const isDesktop = useIsDesktop();
   const [browsing, setBrowsing] = useState(false);
@@ -117,6 +115,7 @@ export function ProjectFolderPicker({ value, onChange, placeholder, helperText }
       <div className="flex gap-1.5">
         <input
           type="text"
+          aria-label="Working directory path"
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder || 'D:\\code\\my-project'}

@@ -71,16 +71,16 @@ function parseDiff(code: string): { rows: DiffRow[]; file: string | null; adds: 
 
 const ROW_STYLE: Record<DiffKind, { row: string; sign: string; signColor: string; num: string }> = {
   add: {
-    row: 'bg-status-success/[0.10] dark:bg-status-success/[0.14]',
+    row: 'bg-diff-addition-surface',
     sign: '+',
-    signColor: 'text-status-success font-semibold',
-    num: 'text-status-success/80 dark:text-status-success/70',
+    signColor: 'text-diff-addition font-semibold',
+    num: 'text-diff-addition',
   },
   del: {
-    row: 'bg-status-danger/[0.10] dark:bg-status-danger/[0.14]',
+    row: 'bg-diff-deletion-surface',
     sign: '-',
-    signColor: 'text-status-danger font-semibold',
-    num: 'text-status-danger/80 dark:text-status-danger/70',
+    signColor: 'text-diff-deletion font-semibold',
+    num: 'text-diff-deletion',
   },
   context: {
     row: 'hover:bg-surface2/30 transition-colors',
