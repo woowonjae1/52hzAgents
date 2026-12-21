@@ -23,7 +23,7 @@ function TabsTrigger({ className, ...props }: React.ComponentProps<typeof TabsPr
       className={cn(
         'relative inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap px-2.5 text-xs font-medium text-foreground-muted',
         'after:pointer-events-none after:absolute after:inset-x-2 after:bottom-0 after:h-px after:rounded-full after:bg-transparent',
-        'transition-colors hover:bg-surface3/50 hover:text-foreground data-[state=active]:text-foreground data-[state=active]:after:bg-selection-foreground',
+        'transition-colors hover:bg-surface3/50 hover:text-foreground data-[state=active]:text-foreground data-[state=active]:after:bg-foreground/75',
         'outline-hidden focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50',
         className,
       )}

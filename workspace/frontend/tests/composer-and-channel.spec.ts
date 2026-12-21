@@ -98,7 +98,7 @@ test.describe('Composer & Channel Header Regression Tests', () => {
     await page.waitForTimeout(1500);
 
     // ChannelHeader in the main chat view
-    const mainHeader = page.locator('main .app-header-fade').first();
+    const mainHeader = page.locator('main .app-header').first();
     await expect(mainHeader).toBeVisible();
 
     // Verify Studio panel toggle button is present
@@ -106,10 +106,68 @@ test.describe('Composer & Channel Header Regression Tests', () => {
     await expect(studioBtn).toBeVisible();
 
     // Verify More actions button is present
-    const moreBtn = page.getByRole('button', { name: 'More actions' });
+    const moreBtn = page.getByRole('button', { name: 'Session actions' });
     await expect(moreBtn).toBeVisible();
 
     expect(errors, `Uncaught errors in ChannelHeader: ${errors.join('\n')}`).toEqual([]);
+  });
+
+  test('Session settings edits participants and saves leader-led routing together', async ({ page }) => {
+    await page.route('**/v1/workspaces/*/channels/general', (route) => route.fulfill({ json: {} }));
+    await page.goto('/default/');
+    await page.getByRole('button', { name: 'Manage thread agents' }).click();
+    const settings = page.getByRole('dialog', { name: 'Session agents and routing' });
+
+    const participant = settings.getByRole('checkbox', { name: 'deepseek-reviewer' });
+    await expect(participant).toBeChecked();
+    const removal = page.waitForRequest((request) => request.method() === 'POST' &&
+      request.url().endsWith('/v1/events') && request.postDataJSON()?.type === 'network.channel.leave');
+    await participant.uncheck();
+    expect((await removal).postDataJSON().payload).toMatchObject({ channel: 'general', agent_name: 'deepseek-reviewer' });
+    await expect(participant).not.toBeChecked();
+
+    await settings.getByLabel('Routing', { exact: true }).selectOption('master');
+    await expect(settings.getByRole('button', { name: 'Save routing' })).toBeDisabled();
+    await settings.getByLabel('Leader', { exact: true }).selectOption('claude-architect');
+    const patch = page.waitForRequest((request) => request.method() === 'PATCH' && request.url().endsWith('/channels/general'));
+    await settings.getByRole('button', { name: 'Save routing' }).click();
+    expect((await patch).postDataJSON()).toEqual({ orchestration_mode: 'master', master_agent: 'claude-architect' });
+    await expect(page.getByTitle('Leader: claude-architect')).toBeVisible();
+    await expect(settings.getByRole('button', { name: 'Save routing' })).toHaveCount(0);
+  });
+
+  test('The shared model picker keeps session choices and agent defaults distinct', async ({ page }) => {
+    await page.route('**/v1/workspaces/*/agents/*/usage', (route) => route.fulfill({
+      json: { current_model: 'model-a', available_models: 'model-a,model-b' },
+    }));
+    await page.goto('/default/');
+    const modelControl = () => page.waitForRequest((request) => request.method() === 'POST' &&
+      request.url().endsWith('/v1/events') && request.postDataJSON()?.payload?.action === 'set_model');
+
+    await page.getByRole('button', { name: 'Change model for this session' }).click();
+    const sessionPicker = page.getByRole('dialog', { name: 'Session models' });
+    await sessionPicker.getByRole('button', { name: 'Custom model…' }).click();
+    await sessionPicker.getByRole('textbox', { name: 'Custom model ID' }).fill('provider/custom');
+    const sessionControl = modelControl();
+    await sessionPicker.getByRole('button', { name: 'Apply', exact: true }).click();
+    expect((await sessionControl).postDataJSON().payload).toEqual({ action: 'set_model', model: 'provider/custom', channel: 'general' });
+    await expect(page.getByRole('button', { name: 'Change model for this session' })).toContainText('custom');
+    await page.keyboard.press('Escape');
+
+    await page.getByRole('navigation', { name: 'Workbench destinations' }).getByRole('button', { name: /Agent Team/ }).click();
+    await page.getByRole('region', { name: 'Agents', exact: true }).getByRole('button', { name: 'claude-architect online' }).click();
+    const profile = page.getByRole('dialog', { name: 'Agent Profile' });
+    await expect(profile.getByRole('button', { name: 'Change agent default model' })).toContainText('model-a');
+    await profile.getByRole('button', { name: 'Change agent default model' }).click();
+    const defaultPicker = page.getByRole('dialog', { name: 'Agent default model', exact: true });
+    const defaultControl = modelControl();
+    await defaultPicker.getByRole('button', { name: 'model-b', exact: true }).click();
+    expect((await defaultControl).postDataJSON().payload).toEqual({ action: 'set_model', model: 'model-b' });
+    await expect(profile.getByRole('button', { name: 'Change agent default model' })).toContainText('model-b');
+    expect(await page.evaluate(() => ({
+      session: localStorage.getItem('52hz_model_general_claude-architect'),
+      default: localStorage.getItem('52hz_model_default_claude-architect'),
+    }))).toEqual({ session: 'provider/custom', default: 'model-b' });
   });
 
   test('Settings keeps draft changes across sections and saves on request', async ({ page }) => {
@@ -231,7 +289,7 @@ test.describe('Composer & Channel Header Regression Tests', () => {
     await page.waitForTimeout(400);
 
     // 2. Verify ChannelHeader shows "New Session"
-    const headerTitle = page.locator('main .app-header-fade h2:has-text("New Session")');
+    const headerTitle = page.locator('main .app-header h2:has-text("New Session")');
     await expect(headerTitle).toBeVisible();
 
     // 3. Verify Claude Desktop welcome screen greeting

@@ -190,6 +190,8 @@ func SendEvent(c *gin.Context) {
 	// 获取当前的高精度毫秒级 Unix 时间戳。
 	nowUnixMs := time.Now().UnixNano() / int64(time.Millisecond)
 
+	finish := prepareAssignments(&req, eventID)
+	defer finish()
 	var eventRec models.EventRecord
 	txErr := db.DB.Transaction(func(tx *gorm.DB) error {
 		if err := materializeEventTx(tx, workspace.ID, &req, nowUnixMs); err != nil {
@@ -216,6 +218,10 @@ func SendEvent(c *gin.Context) {
 	})
 
 	if txErr != nil {
+		if txErr == errAssignment {
+			c.JSON(http.StatusBadRequest, gin.H{"error": errAssignment.Error()})
+			return
+		}
 		if txErr == errSessionRevoked {
 			c.JSON(http.StatusUnauthorized, gin.H{"error": "session_revoked: another client is now running as this agent"})
 			return
@@ -250,15 +256,9 @@ func SendEvent(c *gin.Context) {
 	}
 
 	// 将整条事件记录打包序列化为 JSON 字符串，以便广播。
-	// Baseline the working directory and perform concurrency queue gating
-	// before the event is marshaled and broadcast to agents.
-	recordTurnChanges(workspace.ID, &req, eventRec.ID)
-
-	// If metadata was modified during queue gating (e.g. target_agents set to __no_response__),
-	// persist the updated metadata to the database record.
-	if updatedMetaBytes, err := json.Marshal(req.Metadata); err == nil {
-		_ = db.DB.Model(&models.EventRecord{}).Where("id = ?", eventRec.ID).
-			Update("metadata", updatedMetaBytes)
+	if err := publishTurnMetadata(workspace.ID, &req, eventID); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update delivery state"})
+		return
 	}
 
 	fullEvent := gin.H{
@@ -567,6 +567,7 @@ func StreamEventsWS(c *gin.Context) {
 		eventID := uuid.New().String()
 		nowUnixMs := time.Now().UnixNano() / int64(time.Millisecond)
 
+		finish := prepareAssignments(&parsedReq, eventID)
 		var eventRec models.EventRecord
 		txErr := db.DB.Transaction(func(tx *gorm.DB) error {
 			if err := materializeEventTx(tx, workspace.ID, &parsedReq, nowUnixMs); err != nil {
@@ -593,6 +594,7 @@ func StreamEventsWS(c *gin.Context) {
 		})
 
 		if txErr != nil {
+			finish()
 			if clientMessageID != "" {
 				var existing models.EventRecord
 				if err := db.DB.Where("network_id = ? AND client_message_id = ?", workspace.ID, clientMessageID).First(&existing).Error; err == nil {
@@ -616,6 +618,12 @@ func StreamEventsWS(c *gin.Context) {
 			continue
 		}
 
+		err = publishTurnMetadata(workspace.ID, &parsedReq, eventID)
+		finish()
+		if err != nil {
+			sendAck(gin.H{"type": "system.event.ack", "status": "rejected", "client_message_id": clientMessageID, "error": "Failed to update delivery state"})
+			continue
+		}
 		fullEvent := gin.H{
 			"id":                eventRec.ID,
 			"event_id":          eventRec.ID,

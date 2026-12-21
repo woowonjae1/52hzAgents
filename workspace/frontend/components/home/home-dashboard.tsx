@@ -1,6 +1,8 @@
 'use client';
 
-import { ChevronRight, Plus, ShieldAlert } from 'lucide-react';
+import { ArrowUpRight, CircleAlert, Folder, Plus, Radio } from 'lucide-react';
+import { useState } from 'react';
+import { basename } from '@/components/chat/project-folder-picker';
 import { AgentAvatar } from '@/components/agents/agent-avatar';
 import { SidebarExpandButton } from '@/components/layout/sidebar-expand-button';
 import { useLayout } from '@/components/layout/layout-context';
@@ -18,15 +20,30 @@ const statusStyles = {
 };
 
 export function HomeDashboard() {
-  const { agents, sessions, workingAgentNames, setCurrentSessionId } = useWorkspace();
-  const { setViewMode, isMobile, openMobileDetail, openAgentConnect, setSelectedAgentName } = useLayout();
+  const { agents, sessions, workingAgentNames, setCurrentSessionId, setActiveProjectDir } = useWorkspace();
+  const { setViewMode, isMobile, openMobileDetail, openAgentConnect, setSelectedAgentName, setProjectDetailOpen, setActiveRightTab } = useLayout();
   const { rows: turnRows } = useAgentTurns();
   const approvals = usePendingToolApprovals(sessions);
-  const onlineCount = agents.filter(({ status }) => status === 'online').length;
-  const roster = [...agents].sort((first, second) => first.agentName.localeCompare(second.agentName));
+  const [filter, setFilter] = useState<'all' | 'working' | 'offline'>('all');
+  const roster = agents.map((agent) => {
+    const turns = summarizeAgentTurns(turnRows, agent.agentName);
+    const busy = turns.reported ? turns.running.length > 0 : workingAgentNames.has(agent.agentName);
+    const state: keyof typeof statusStyles = agent.status === 'online' ? (busy ? 'Working' : 'Online') : agent.status === 'launching' ? 'Starting' : 'Offline';
+    return { agent, state, running: turns.running };
+  }).sort((a, b) => Number(b.state === 'Working') - Number(a.state === 'Working') || a.agent.agentName.localeCompare(b.agent.agentName));
+  const workingCount = roster.filter(({ state }) => state === 'Working').length;
+  const offlineCount = roster.filter(({ state }) => state === 'Offline').length;
+  const visibleAgents = roster.filter(({ state }) => filter === 'all' || state.toLowerCase() === filter);
+  const actionCounts = new Map<string, number>();
+  for (const item of approvals) actionCounts.set(item.agentName, (actionCounts.get(item.agentName) || 0) + 1);
+  const sessionByName = new Map(sessions.map((session) => [session.sessionId, session]));
+
 
   const openThread = (sessionId: string) => {
+    setActiveProjectDir(sessions.find((session) => session.sessionId === sessionId)?.workingDir ?? null);
     setCurrentSessionId(sessionId);
+    setProjectDetailOpen(true);
+    setActiveRightTab(null);
     setViewMode('threads');
     if (isMobile) openMobileDetail();
   };
@@ -38,77 +55,108 @@ export function HomeDashboard() {
         <h1 className="text-sm font-semibold">Agent Team</h1>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-4xl space-y-6 px-4 py-5 sm:px-6 sm:py-7">
-          {approvals.length > 0 && (
-            <section aria-labelledby="home-attention-title" className="rounded-lg border border-border">
-              <h2 id="home-attention-title" className="flex items-center gap-2 px-3.5 py-2.5 text-sm font-medium">
-                <ShieldAlert className="size-4 text-status-warning" aria-hidden="true" />
-                Needs your attention
-              </h2>
-              <ul className="divide-y divide-border border-t border-border">
-                {approvals.map((item) => (
-                  <li key={item.id}>
-                    <button
-                      type="button"
-                      onClick={() => openThread(item.channelId)}
-                      aria-label={`Review ${item.agentName}’s approval in ${item.channelTitle || item.channelId}`}
-                      className="flex min-h-11 w-full cursor-pointer items-center gap-2.5 px-3.5 py-2 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
-                    >
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-medium">@{item.agentName} is waiting for approval</span>
-                        <span className="block truncate text-xs text-muted-foreground">
-                          {item.channelTitle || item.channelId}{item.toolName && ` · ${item.toolName}`}
-                        </span>
-                      </span>
-                      <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-
-          <section aria-labelledby="agent-roster-title">
-            <div className="mb-3 flex min-h-8 flex-wrap items-center justify-between gap-2.5">
-              <div className="flex flex-wrap items-baseline gap-x-2.5">
-                <h2 id="agent-roster-title" className="text-base font-semibold tracking-tight">Agents</h2>
-                {agents.length > 0 && <span className="text-xs tabular-nums text-muted-foreground">{onlineCount} of {agents.length} online</span>}
+      <div className="min-h-0 flex-1 overflow-y-auto bg-surface2">
+        <div className="mx-auto grid w-full max-w-7xl content-start gap-5 p-4 sm:p-6 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,0.48fr)]">
+          <section aria-labelledby="agent-roster-title" className="min-w-0 overflow-hidden rounded-lg border border-border bg-background">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3.5">
+              <div className="flex min-w-0 items-center gap-2">
+                <Radio className="size-4 text-primary" aria-hidden="true" />
+                <h2 id="agent-roster-title" className="text-base font-semibold">Agents</h2>
               </div>
-              <Button type="button" size="sm" onClick={openAgentConnect}>
-                <Plus className="size-3.5" />
-                Connect agent
-              </Button>
+              <Button type="button" size="sm" onClick={openAgentConnect}><Plus className="size-3.5" /> Connect agent</Button>
             </div>
 
-            {roster.length > 0 ? (
-              <ul className="divide-y divide-border rounded-lg border border-border bg-card">
-                {roster.map((agent) => {
-                  const turns = summarizeAgentTurns(turnRows, agent.agentName);
-                  const busy = turns.reported ? turns.running.length > 0 : workingAgentNames.has(agent.agentName);
-                  const state = agent.status === 'online' ? (busy ? 'Working' : 'Online') : agent.status === 'launching' ? 'Starting' : 'Offline';
+            <div role="group" aria-label="Filter agents" className="flex flex-wrap gap-1 border-b border-border px-3 py-2">
+              {([
+                ['all', 'All agents', roster.length],
+                ['working', 'Running', workingCount],
+                ['offline', 'Offline', offlineCount],
+              ] as const).map(([id, label, count]) => (
+                <Button type="button" variant="ghost" size="sm" key={id}
+                  aria-pressed={id === filter} onClick={() => setFilter(id)}
+                  className={cn('h-7 gap-1.5', id === filter && 'bg-muted text-foreground')}>
+                  {label}<span className="tabular-nums text-muted-foreground">{count}</span>
+                </Button>
+              ))}
+            </div>
+
+            {visibleAgents.length === 0 ? (
+              <p className="px-4 py-5 text-sm text-muted-foreground" role="status">
+                {roster.length === 0 ? 'Connect an agent to start working.' : filter === 'working' ? 'No agents are running a task.' : 'No agents are offline.'}
+              </p>
+            ) : (
+              <ul className="divide-y divide-border">
+                {visibleAgents.map(({ agent, state, running }) => {
+                  const waiting = actionCounts.get(agent.agentName) ?? 0;
                   return (
-                    <li key={agent.agentName}>
-                      <button
-                        type="button"
-                        aria-label={`${agent.agentName} ${state.toLowerCase()}`}
+                    <li key={agent.agentName} className="px-3 py-2">
+                      <button type="button" aria-label={agent.agentName + ' ' + state.toLowerCase()}
                         onClick={() => setSelectedAgentName(agent.agentName)}
-                        className="flex min-h-12 w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-md px-3 py-2 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring sm:px-3.5"
-                      >
-                        <AgentAvatar name={agent.agentName} agentType={agent.agentType} size={24} />
-                        <span className="min-w-0 flex-1 truncate text-sm font-medium">{agent.agentName}</span>
-                        <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-                          <span className={cn('size-1.5 rounded-full', statusStyles[state])} aria-hidden="true" />
-                          {state}
+                        className="grid min-h-12 w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2.5 rounded-md px-2 py-1.5 text-left hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">
+                        <AgentAvatar name={agent.agentName} agentType={agent.agentType} size={26} />
+                        <span className="min-w-0">
+                          <span className="block truncate text-sm font-semibold">{agent.agentName}</span>
+                          <span className="block truncate text-xs text-muted-foreground">
+                            {[agent.agentType, agent.role, agent.workingDir && basename(agent.workingDir)].filter(Boolean).join(' · ') || 'Agent'}
+                          </span>
                         </span>
-                        <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                        <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+                          <span className="flex items-center gap-1.5">
+                            <span className={cn('size-1.5 rounded-full', statusStyles[state])} aria-hidden="true" />
+                            {state}
+                          </span>
+                          {waiting > 0 && <span title={waiting + ' awaiting approval'} className="flex items-center gap-0.5 text-status-warning">
+                            <CircleAlert aria-hidden className="size-3.5" />{waiting}
+                          </span>}
+                        </span>
                       </button>
+                      {state === 'Working' && running.length > 0 && (
+                        <ul aria-label={'Running tasks for ' + agent.agentName} className="ml-5 space-y-0.5 border-l border-border pb-1 pl-3">
+                          {running.map((turn) => (
+                            <li key={turn.channelName}>
+                              <button type="button" onClick={() => openThread(turn.channelName)}
+                                className="flex min-h-7 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-xs text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+                                <Folder className="size-3.5 shrink-0" aria-hidden="true" />
+                                <span className="min-w-0 flex-1 truncate">{sessionByName.get(turn.channelName)?.title || turn.channelName}</span>
+                                <ArrowUpRight className="size-3.5 shrink-0" aria-hidden="true" />
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                     </li>
                   );
                 })}
               </ul>
+            )}
+          </section>
+
+          <section aria-labelledby="home-attention-title" className={cn("min-w-0 self-start overflow-hidden rounded-lg border border-border bg-background", approvals.length > 0 && "order-first lg:order-none")}>
+            <div className="flex items-center gap-2 border-b border-border px-4 py-4">
+              <CircleAlert className={cn('size-4', approvals.length ? 'text-status-warning' : 'text-muted-foreground')} aria-hidden="true" />
+              <h2 id="home-attention-title" className="flex-1 text-sm font-semibold">Needs your attention</h2>
+              <span className="text-xs tabular-nums text-muted-foreground">{approvals.length}</span>
+            </div>
+            {approvals.length === 0 ? (
+              <p className="px-4 py-4 text-[13px] text-muted-foreground">No approvals waiting.</p>
             ) : (
-              <p className="rounded-lg border border-border px-3.5 py-3 text-sm text-muted-foreground">No agents registered yet.</p>
+              <ul className="divide-y divide-border">
+                {approvals.map((item) => (
+                  <li key={item.id}>
+                    <button type="button" onClick={() => openThread(item.channelId)}
+                      aria-label={'Review ' + item.agentName + '’s approval in ' + (item.channelTitle || item.channelId)}
+                      className="flex min-h-14 w-full items-center gap-2 px-4 py-2.5 text-left hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[13px] font-semibold">{item.channelTitle || item.channelId}</span>
+                        <span className="block truncate text-xs text-muted-foreground">
+                          {item.agentName}{item.toolName ? ' · ' + item.toolName : ' · Tool approval'}
+                        </span>
+                      </span>
+                      <ArrowUpRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
             )}
           </section>
         </div>

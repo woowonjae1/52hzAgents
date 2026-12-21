@@ -20,3 +20,22 @@ export function isToolCallMessage(m: WorkspaceMessage): boolean {
 export function isThinkingText(m: WorkspaceMessage): boolean {
   return m.messageType === 'thinking' && !isToolCallMessage(m);
 }
+
+export function executionKind(message: WorkspaceMessage) {
+  const { metadata, messageType } = message;
+  if (message.senderType === 'system') return metadata.queued_wake ? 'wake' : 'notice';
+  if (metadata.tool_approval_request || metadata.questions || metadata.decision_questions) return 'attention';
+  if (metadata.tool_approval_response || metadata.decision_response) return 'decision';
+  if (metadata.queued_wake) return 'wake';
+  if (messageType === 'error') return 'error';
+  if (isToolCallMessage(message)) return 'tool';
+  if (messageType === 'thinking') return metadata.reply_preview ? 'preview' : 'reasoning';
+  if (messageType === 'todos') return 'plan';
+  if (messageType === 'status' || messageType === 'loading') return 'status';
+  return 'message';
+}
+
+export function isExecutionStep(message: WorkspaceMessage) {
+  const kind = executionKind(message);
+  return kind === 'tool' || kind === 'reasoning' || kind === 'preview' || kind === 'plan' || kind === 'status';
+}

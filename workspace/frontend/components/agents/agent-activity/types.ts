@@ -38,6 +38,7 @@ export interface AgentActivityTool {
   type: "tool";
   action: "read" | "edit" | "run" | (string & {});
   target: ReactNode;
+  copyValue?: string;
   additions?: number;
   deletions?: number;
   /** A call that did not succeed draws its action in the danger tone. */

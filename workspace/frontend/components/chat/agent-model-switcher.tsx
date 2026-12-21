@@ -9,7 +9,9 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover';
 import { AgentAvatar } from '@/components/agents/agent-avatar';
-import { useWorkspace } from '@/lib/workspace-context';
+import { isDraftSessionId, useWorkspace } from '@/lib/workspace-context';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { workspaceApi } from '@/lib/api';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
@@ -19,36 +21,18 @@ import {
   currentModelFor,
   hydrateAgentModels,
   modelsFor,
-  rememberForSession,
-  restoreForSession,
+  rememberModel,
+  rememberedModel,
   parseReportedModels,
   setCurrentModel,
   useAgentModels,
 } from '@/lib/agent-model-store';
 
-// Re-exported: agent-profile-panel and mission-control import these from
-// here. The definitions moved to lib/agent-model-store.ts because all
-// surfaces parse the same adapter payload.
-export { parseReportedModels, type AgentModelOption } from '@/lib/agent-model-store';
-
-export function getAgentKind(agentName?: string | null, agentType?: string | null): string {
-  return (agentType || agentName || '').toLowerCase();
-}
-
 interface AgentModelSwitcherProps {
-  /**
-   * The thread's leader. Shown first and named on the chip, because it is the
-   * agent a bare message goes to — but it does NOT gate the control any more.
-   */
   agentName?: string;
-  /**
-   * The thread's participants. The menu is scoped to these; every other online
-   * agent in the workspace is still reachable, under its own heading, because
-   * an agent can be added to a thread from anywhere and this chip should not be
-   * the one surface that cannot see it.
-   */
   participants?: string[];
   sessionId?: string | null;
+  scope?: 'session' | 'agent';
   className?: string;
 }
 
@@ -103,6 +87,7 @@ export function AgentModelSwitcher({
   agentName,
   participants,
   sessionId,
+  scope = 'session',
   className,
 }: AgentModelSwitcherProps) {
   const { workspaceId, agents } = useWorkspace();
@@ -116,35 +101,29 @@ export function AgentModelSwitcher({
   const [efforts, setEfforts] = React.useState<Record<string, Pick<AgentUsage, 'available_efforts' | 'current_effort'>>>({});
   const [switchingEffort, setSwitchingEffort] = React.useState(false);
 
-  const onlineAgents = React.useMemo(
-    () => agents.filter((a) => a.status === 'online'),
-    [agents],
-  );
+  const [switchingModel, setSwitchingModel] = React.useState(false);
+  const [customModel, setCustomModel] = React.useState('');
+  const [showCustom, setShowCustom] = React.useState(false);
+  const [localChoices, setLocalChoices] = React.useState<Record<string, string>>({});
 
-  const participantSet = React.useMemo(
-    () => new Set((participants || []).map(norm)),
-    [participants],
-  );
+  const sessionScope = scope === 'session' ? sessionId : null;
+  const modelFor = React.useCallback((name: string) =>
+    localChoices[name] ||
+    (sessionScope ? rememberedModel(sessionScope, name) : undefined) ||
+    rememberedModel(null, name) ||
+    currentModelFor(modelState, name),
+  [localChoices, sessionScope, modelState]);
 
-  const inThread = React.useMemo(
-    () => onlineAgents.filter((a) => participantSet.has(norm(a.agentName))),
-    [onlineAgents, participantSet],
-  );
-  const elsewhere = React.useMemo(
-    () => onlineAgents.filter((a) => !participantSet.has(norm(a.agentName))),
-    [onlineAgents, participantSet],
-  );
+  const onlineAgents = React.useMemo(() => {
+    const participantSet = new Set((participants || []).map(norm));
+    return agents.filter((agent) => {
+      if (agent.status !== 'online') return false;
+      if (scope === 'agent') return norm(agent.agentName) === norm(agentName || '');
+      return participantSet.size === 0 || participantSet.has(norm(agent.agentName));
+    });
+  }, [agents, agentName, participants, scope]);
 
-  const primary = participantSet.size > 0 ? inThread : onlineAgents;
-  const secondary = participantSet.size > 0 ? elsewhere : [];
-
-  const leadAgent = React.useMemo(() => {
-    if (agentName) {
-      const match = onlineAgents.find((a) => norm(a.agentName) === norm(agentName));
-      if (match) return match;
-    }
-    return primary[0] || null;
-  }, [agentName, onlineAgents, primary]);
+  const leadAgent = onlineAgents.find((agent) => norm(agent.agentName) === norm(agentName || '')) || onlineAgents[0];
 
   const anyOnline = onlineAgents.length > 0;
   const offlineHint = 'No agent online — connect one to switch models';
@@ -186,7 +165,7 @@ export function AgentModelSwitcher({
 
   // Heartbeat: fold each agent's reported model list into the shared store.
   React.useEffect(() => {
-    if (!agentNamesKey) return;
+    if (!agentNamesKey || scope === 'agent') return;
     let cancelled = false;
 
     let timer: ReturnType<typeof setInterval> | null = null;
@@ -220,16 +199,10 @@ export function AgentModelSwitcher({
       stopTimer();
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [agentNamesKey, load]);
-
-  // Saved per-thread choices, folded into the same store.
-  React.useEffect(() => {
-    if (!sessionId || !agentNamesKey) return;
-    restoreForSession(sessionId, agentNamesKey.split(','));
-  }, [sessionId, agentNamesKey]);
+  }, [agentNamesKey, load, scope]);
 
   const leadName = leadAgent?.agentName || agentName || 'agent';
-  const leadCurrent = currentModelFor(modelState, leadName);
+  const leadCurrent = modelFor(leadName);
   const leadModels = modelsFor(modelState, leadName);
 
   /** What the chip reads when the lead agent has a model. */
@@ -247,10 +220,10 @@ export function AgentModelSwitcher({
 
   const othersConfigured = React.useMemo(
     () =>
-      primary.filter(
-        (a) => norm(a.agentName) !== norm(leadName) && !!currentModelFor(modelState, a.agentName),
+      onlineAgents.filter(
+        (a) => norm(a.agentName) !== norm(leadName) && !!modelFor(a.agentName),
       ).length,
-    [primary, leadName, modelState],
+    [onlineAgents, leadName, modelFor],
   );
 
   // Active agent selected in the left rail of the popover
@@ -259,14 +232,14 @@ export function AgentModelSwitcher({
       const match = onlineAgents.find((a) => norm(a.agentName) === norm(selectedAgentName));
       if (match) return match;
     }
-    return leadAgent || primary[0] || onlineAgents[0] || null;
-  }, [selectedAgentName, onlineAgents, leadAgent, primary]);
+    return leadAgent || null;
+  }, [selectedAgentName, onlineAgents, leadAgent]);
 
   const activeAgentName = activeAgent?.agentName || '';
   const activeModels = React.useMemo(() => {
     return activeAgentName ? modelsFor(modelState, activeAgentName) : [];
   }, [modelState, activeAgentName]);
-  const activeCurrentModel = activeAgentName ? currentModelFor(modelState, activeAgentName) : undefined;
+  const activeCurrentModel = activeAgentName ? modelFor(activeAgentName) : undefined;
   const activeEffort = efforts[activeAgentName];
   const effortOptions = parseReportedModels(activeEffort?.available_efforts);
 
@@ -347,6 +320,8 @@ export function AgentModelSwitcher({
     } else {
       setSearchQuery('');
       setActiveCategory('all');
+      setShowCustom(false);
+      setCustomModel('');
     }
   };
 
@@ -355,21 +330,26 @@ export function AgentModelSwitcher({
     modelId: string,
     modelName: string,
   ) => {
-    const previousId = currentModelFor(modelState, targetAgentName);
-    setCurrentModel(targetAgentName, modelId);
-
+    if (switchingModel) return;
+    setSwitchingModel(true);
     try {
       if (workspaceId) workspaceApi.setWorkspaceId(workspaceId);
-      await workspaceApi.sendAgentControl(targetAgentName, 'set_model', {
-        model: modelId,
-        channel: sessionId || undefined,
-      });
-      rememberForSession(sessionId || 'default', targetAgentName, modelId);
-      toast.success(`@${targetAgentName} switched to ${modelName}`);
-    } catch (e) {
-      setCurrentModel(targetAgentName, previousId);
-      const detail = e instanceof Error && e.message ? `: ${e.message}` : '';
-      toast.error(`@${targetAgentName} could not switch to ${modelName}${detail}`);
+      if (!isDraftSessionId(sessionScope)) {
+        await workspaceApi.sendAgentControl(targetAgentName, 'set_model', {
+          model: modelId,
+          ...(sessionScope && { channel: sessionScope }),
+        });
+      }
+      rememberModel(sessionScope, targetAgentName, modelId);
+      if (sessionScope) setLocalChoices((previous) => ({ ...previous, [targetAgentName]: modelId }));
+      else setCurrentModel(targetAgentName, modelId);
+      setShowCustom(false);
+      setCustomModel('');
+      toast.success(`@${targetAgentName} model set to ${modelName}`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not switch model');
+    } finally {
+      setSwitchingModel(false);
     }
   };
 
@@ -391,7 +371,7 @@ export function AgentModelSwitcher({
   const renderAgentButton = (a: (typeof onlineAgents)[number]) => {
     const isSelected = norm(a.agentName) === norm(activeAgentName);
     const isLead = norm(a.agentName) === norm(leadName);
-    const currentModel = currentModelFor(modelState, a.agentName);
+    const currentModel = modelFor(a.agentName);
     const count = modelsFor(modelState, a.agentName).length;
 
     const displayModel = currentModel
@@ -405,6 +385,8 @@ export function AgentModelSwitcher({
         onClick={() => {
           setSelectedAgentName(a.agentName);
           setActiveCategory('all');
+          setShowCustom(false);
+          setCustomModel('');
         }}
         className={cn(
           'w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left ui-transition select-none',
@@ -441,7 +423,7 @@ export function AgentModelSwitcher({
 
   // Progressive disclosure: each piece of the picker appears only when it has
   // something to do. Eight is about what can be scanned without searching.
-  const multiAgent = primary.length + secondary.length > 1;
+  const multiAgent = onlineAgents.length > 1;
   const manyModels = activeModels.length > 8;
 
   return (
@@ -450,6 +432,7 @@ export function AgentModelSwitcher({
         <Hint label={anyOnline ? `@${leadName}: ${leadLabel}${othersConfigured > 0 ? ` · ${othersConfigured} more agent${othersConfigured > 1 ? 's' : ''} set separately` : ''}` : offlineHint}>
           <button
             type="button"
+            aria-label={anyOnline ? (scope === 'agent' ? 'Change agent default model' : 'Change model for this session') : offlineHint}
             disabled={!anyOnline}
             /*
               This is the first pill in the composer's bottom control row, and
@@ -500,40 +483,24 @@ export function AgentModelSwitcher({
       <PopoverContent
         align="start"
         sideOffset={6}
+        collisionPadding={12}
+        aria-label={scope === 'agent' ? 'Agent default model' : 'Session models'}
         className={cn(
-          'p-0 max-h-[min(480px,85vh)] rounded-xl border border-border bg-surface1 shadow-xl overflow-hidden flex flex-col',
-          multiAgent ? 'w-[520px]' : 'w-[320px]',
+          'p-0 max-h-[min(480px,85vh)] rounded-lg bg-popover overflow-hidden flex flex-col',
+          multiAgent ? 'w-[min(32rem,calc(100vw-1.5rem))]' : 'w-[min(20rem,calc(100vw-1.5rem))]',
         )}
       >
         {/* Master-Detail Body */}
         <div className="flex-1 flex min-h-0 divide-x divide-border/60">
           {/* Left Rail: Agent Selector — only when there is a choice to make */}
           {multiAgent && (
-          <div className="w-[180px] shrink-0 bg-surface2/20 flex flex-col min-h-0 overflow-y-auto p-2 space-y-2">
-            {primary.length > 0 && (
-              <div className="space-y-1">
-                {participantSet.size > 0 && (
-                  <div className="px-2 pt-1 pb-0.5 text-3xs font-semibold text-foreground-extra-muted uppercase tracking-wider">
-                    In this thread
-                  </div>
-                )}
-                {primary.map(renderAgentButton)}
-              </div>
-            )}
-
-            {secondary.length > 0 && (
-              <div className="space-y-1 pt-1 border-t border-border/60">
-                <div className="px-2 pt-1 pb-0.5 text-3xs font-semibold text-foreground-extra-muted uppercase tracking-wider">
-                  Other agents
-                </div>
-                {secondary.map(renderAgentButton)}
-              </div>
-            )}
-          </div>
+            <div className="w-28 shrink-0 overflow-y-auto bg-surface2/20 p-1.5 sm:w-[180px] sm:p-2">
+              {onlineAgents.map(renderAgentButton)}
+            </div>
           )}
 
           {/* Right Panel: Selected Agent Models */}
-          <div className="flex-1 flex flex-col min-w-0 bg-surface1 min-h-0">
+          <div className="flex-1 flex flex-col min-w-0 bg-popover min-h-0">
             {activeAgent ? (
               <>
                 {/* Whose model this is. The count and the "Current:" chip are
@@ -547,7 +514,7 @@ export function AgentModelSwitcher({
                       size={16}
                     />
                     <span className="text-2xs font-medium text-foreground-muted truncate">
-                      Model for @{activeAgent.agentName}
+                      {scope === 'agent' ? 'Default · ' : 'This session · '}@{activeAgent.agentName}
                     </span>
                   </div>
                   <Hint label="Refresh live models from upstream agent">
@@ -563,9 +530,9 @@ export function AgentModelSwitcher({
                   </Hint>
                 </div>
 
-                {effortOptions.length > 0 && (
+                {scope === 'session' && effortOptions.length > 0 && (
                   <label className="flex shrink-0 items-center justify-between gap-2 border-b px-3 py-2 text-2xs text-muted-foreground">
-                    Reasoning effort
+                    Agent reasoning effort
                     <select
                       value={activeEffort?.current_effort || ''}
                       disabled={switchingEffort}
@@ -580,7 +547,7 @@ export function AgentModelSwitcher({
 
                 {/* Search & Category Chips — only once there is a list to search */}
                 {manyModels && (
-                <div className="p-2.5 border-b border-border/60 space-y-2 shrink-0 bg-surface1">
+                <div className="p-2 border-b border-border/60 space-y-2 shrink-0">
                   <div className="relative flex items-center">
                     <Search className="size-3.5 absolute left-2.5 text-muted-foreground/70 pointer-events-none" />
                     <input
@@ -588,7 +555,7 @@ export function AgentModelSwitcher({
                       placeholder={`Filter models for @${activeAgent.agentName}... (e.g. free, claude)`}
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      className="w-full pl-8 pr-7 py-1 text-xs bg-surface2/70 focus:bg-surface2 rounded-md border border-border/60 focus:outline-none focus:ring-1 focus:ring-ring text-foreground placeholder:text-muted-foreground/60"
+                      className="w-full pl-8 pr-7 py-1.5 text-[13px] bg-background rounded-md border border-input focus:outline-none focus:ring-1 focus:ring-ring text-foreground placeholder:text-muted-foreground/60"
                     />
                     {searchQuery && (
                       <button
@@ -646,6 +613,8 @@ export function AgentModelSwitcher({
                         <button
                           key={m.id}
                           type="button"
+                          disabled={switchingModel}
+                          aria-pressed={isSelected}
                           onClick={() => handleSelectModel(activeAgent.agentName, m.id, m.name)}
                           className={cn(
                             'w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors text-left',
@@ -695,6 +664,30 @@ export function AgentModelSwitcher({
                         </div>
                       ) : null}
                     </div>
+                  )}
+                </div>
+                <div className="shrink-0 border-t border-border px-2.5 py-1.5">
+                  {showCustom ? (
+                    <form
+                      className="flex min-w-0 gap-1.5"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        const model = customModel.trim();
+                        if (model) void handleSelectModel(activeAgent.agentName, model, model);
+                      }}
+                    >
+                      <Input
+                        aria-label="Custom model ID"
+                        value={customModel}
+                        onChange={(event) => setCustomModel(event.target.value)}
+                        placeholder="Provider/model ID"
+                        className="h-7 min-w-0"
+                        autoFocus
+                      />
+                      <Button type="submit" size="sm" disabled={switchingModel || !customModel.trim()}>Apply</Button>
+                    </form>
+                  ) : (
+                    <Button type="button" variant="ghost" size="sm" onClick={() => setShowCustom(true)}>Custom model…</Button>
                   )}
                 </div>
               </>

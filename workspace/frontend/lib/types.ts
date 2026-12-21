@@ -109,6 +109,11 @@ export interface DecisionResponse {
 }
 
 export interface WorkspaceMessageMetadata extends Record<string, unknown> {
+  queue_notice?: string;
+  assignments?: import('./assignments').AssignmentPlan;
+  queued_agents?: string[];
+  task_id?: string;
+  turn_id?: string;
   tool_approval_request?: ToolApprovalRequest;
   tool_approval_response?: ToolApprovalResponse;
   /** Present on the agent message that asks; rendered as an ApprovalCard. */

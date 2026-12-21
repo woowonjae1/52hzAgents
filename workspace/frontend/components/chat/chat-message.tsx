@@ -1,5 +1,7 @@
 'use client';
 
+import { ArrowRightLeft } from 'lucide-react';
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { Hint } from '@/components/ui/hint';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -14,6 +16,7 @@ import { ContextMenu, ContextMenuTrigger, ContextMenuContent, ContextMenuItem, C
 import { deriveIdentityColor } from '@/lib/identity-colors';
 import { AgentAvatar } from '@/components/agents/agent-avatar';
 import { MarkdownContent } from './markdown-content';
+import { executionKind } from './message-kinds';
 import { extractThinking } from '@/lib/message-text';
 import { ToolCallsDisclosure } from './intermediate-steps';
 import { Reasoning } from '@/components/ai-elements/reasoning';
@@ -68,7 +71,7 @@ interface ChatMessageProps {
   /** Current session working directory for resolving local path links */
   workingDir?: string;
   onRegenerate?: (message: WorkspaceMessage) => void;
-  onQuoteReply?: (message: WorkspaceMessage) => void;
+  onQuoteReply?: (message: WorkspaceMessage, recipient?: string) => void;
   /** Load this message's text back into the composer for correction. */
   onReusePrompt?: (message: WorkspaceMessage) => void;
 }
@@ -205,7 +208,7 @@ export const ChatMessage = memo(function ChatMessage({
   );
   const stepsThinking = useMemo(() => {
     if (!steps || steps.length === 0) return null;
-    const thinkMsgs = steps.filter((s) => s.messageType === 'thinking');
+    const thinkMsgs = steps.filter((s) => executionKind(s) === 'reasoning');
     if (thinkMsgs.length === 0) return null;
     const filtered = thinkMsgs
       .map((m) => m.content.trim())
@@ -215,7 +218,7 @@ export const ChatMessage = memo(function ChatMessage({
 
   const nonThinkingSteps = useMemo(() => {
     if (!steps || steps.length === 0) return [];
-    return steps.filter((s) => s.messageType !== 'thinking');
+    return steps.filter((s) => executionKind(s) !== 'reasoning' && executionKind(s) !== 'preview');
   }, [steps]);
 
   const explicitThinking = (message.metadata?.thinking || message.metadata?.reasoning) as string | undefined;
@@ -425,6 +428,8 @@ export const ChatMessage = memo(function ChatMessage({
     }
   }, [onRegenerate, message, currentUser.name, cleanContent]);
 
+  const recipients = agents.filter((a) => a.status === 'online' && a.agentName !== message.senderName);
+
   if (isSystem) {
     return <SystemNotice message={message} agentNames={agentNames} workingDir={workingDir} />;
   }
@@ -455,22 +460,22 @@ export const ChatMessage = memo(function ChatMessage({
           className={cn(
             'group/agentmsg relative',
             'select-text selectable',
-            hideHeader ? 'pb-3.5' : 'py-3.5',
+            hideHeader ? 'pb-2.5' : 'py-2.5',
             isLast && 'motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 motion-safe:duration-150',
           )}
         >
       <MessageContent className="gap-1.5">
         {/* Identity Header */}
         {!hideHeader && (
-          <MessageHeader className="px-1 leading-none select-none">
+          <MessageHeader className="mb-1.5 leading-none select-none">
             <div className="flex items-center gap-1.5 font-medium text-foreground">
               <AgentAvatar
                 name={message.senderName}
                 agentType={agent?.agentType}
-                size={18}
+                size={21}
                 className="rounded-full"
               />
-              <span>{message.senderName}</span>
+              <span className="text-sm font-semibold">{message.senderName}</span>
             </div>
             {(() => {
               const handoffFrom = (message.metadata?.handoff_from || message.metadata?.previous_agent || message.metadata?.delegated_from || message.metadata?.handed_off_by) as string | undefined;
@@ -484,12 +489,6 @@ export const ChatMessage = memo(function ChatMessage({
             {timestamp && (
               <span className="ml-auto tabular-nums">{timestamp}</span>
             )}
-          </MessageHeader>
-        )}
-
-        {hideHeader && timestamp && (
-          <MessageHeader className="justify-end px-1 text-2xs leading-none tabular-nums select-none">
-            {timestamp}
           </MessageHeader>
         )}
 
@@ -533,7 +532,25 @@ export const ChatMessage = memo(function ChatMessage({
               sourceIdPrefix={sourceIdPrefix}
               sourcesOpen={sourcesOpen}
               onSourcesOpenChange={setSourcesOpen}
-              showActions={!isIntermediate}
+              showActions={!isIntermediate && !approvalRequest && !decisionQuestions}
+              actionsClassName={isLast ? undefined : 'opacity-0 transition-opacity group-hover/agentmsg:opacity-100 focus-within:opacity-100 max-md:opacity-100'}
+              extraActions={onQuoteReply && recipients.length > 0 && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <button type="button" aria-label="Hand off reply" className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs hover:bg-muted">
+                      <ArrowRightLeft className="size-3.5" /> Hand off
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start">
+                    {recipients.map((recipient) => (
+                      <DropdownMenuItem key={recipient.agentName} onSelect={() => onQuoteReply(message, recipient.agentName)}>
+                        <AgentAvatar name={recipient.agentName} agentType={recipient.agentType} size={16} />
+                        @{recipient.agentName}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
               announce={false}
               className="py-0.5"
             >

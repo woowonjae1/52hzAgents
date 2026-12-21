@@ -2,7 +2,7 @@
 
 import { Hint } from '@/components/ui/hint';
 import { useState } from 'react';
-import { FileCode2, Undo2, FileDiff, PanelRight } from 'lucide-react';
+import { FileCode2, Undo2, Maximize2, PanelRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { toast } from '@/lib/toast';
 import { workspaceApi } from '@/lib/api';
@@ -94,10 +94,10 @@ export function TurnChangesCapsule({
                     setInspectFilePath(files[0]?.path);
                     setInspectorOpen(true);
                   }}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-base px-1.5 py-0.5 text-3xs text-foreground-extra-muted transition-colors hover:bg-surface2 hover:text-foreground cursor-pointer"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-base px-1.5 py-0.5 text-xs text-foreground-muted transition-colors hover:bg-surface2 hover:text-foreground cursor-pointer"
                 >
-                  <FileDiff className="size-2.5" />
-                  <span>Inspect diff</span>
+                  <Maximize2 className="size-3" />
+                  <span className="sr-only">Inspect diff side by side</span>
                 </button>
               </Hint>
 
@@ -105,10 +105,10 @@ export function TurnChangesCapsule({
                 <button
                   type="button"
                   onClick={() => inspectInStudio(files[0].path)}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-base px-1.5 py-0.5 text-3xs text-foreground-extra-muted transition-colors hover:bg-surface2 hover:text-foreground cursor-pointer"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-base px-1.5 py-0.5 text-xs text-foreground-muted transition-colors hover:bg-surface2 hover:text-foreground cursor-pointer"
                 >
                   <PanelRight className="size-2.5" />
-                  <span>Studio</span>
+                  <span>View diff</span>
                 </button>
               </Hint>}
 
@@ -130,7 +130,7 @@ export function TurnChangesCapsule({
                     type="button"
                     onClick={() => setShowConfirm(false)}
                     disabled={rollingBack}
-                    className="rounded-base px-1.5 py-0.5 text-3xs text-foreground-extra-muted transition-colors hover:bg-surface2 hover:text-foreground cursor-pointer"
+                    className="rounded-base px-1.5 py-0.5 text-xs text-foreground-muted transition-colors hover:bg-surface2 hover:text-foreground cursor-pointer"
                   >
                     Cancel
                   </button>
@@ -140,7 +140,7 @@ export function TurnChangesCapsule({
                   <button
                     type="button"
                     onClick={() => setShowConfirm(true)}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-base px-1.5 py-0.5 text-3xs text-foreground-extra-muted transition-colors hover:bg-surface2 hover:text-foreground cursor-pointer"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-base px-1.5 py-0.5 text-xs text-foreground-muted transition-colors hover:bg-surface2 hover:text-foreground cursor-pointer"
                   >
                     <Undo2 className="size-2.5" />
                     <span>Roll back</span>

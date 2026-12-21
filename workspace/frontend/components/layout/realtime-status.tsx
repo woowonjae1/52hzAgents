@@ -45,10 +45,10 @@ export function RealtimeStatus() {
     <div
       role="status"
       aria-live="polite"
-      className="fixed top-[calc(var(--titlebar-height)+8px)] left-1/2 -translate-x-1/2 z-40 flex items-center gap-2.5 rounded-full border border-border bg-surface-overlay/95 backdrop-blur-xl pl-3 pr-1.5 py-1 shadow-xl"
+      className="flex min-h-8 shrink-0 items-center gap-2 border-y border-border bg-surface2 px-3 py-0.5"
     >
       <CloudOff className={cn('size-3.5 shrink-0', connecting ? 'text-foreground-muted' : 'text-status-warning')} />
-      <span className="text-2xs text-foreground-muted">
+      <span className="min-w-0 flex-1 text-xs text-muted-foreground">
         {connecting ? 'Reconnecting to the workspace…' : 'Live updates are offline — this view may be stale'}
       </span>
       <button
@@ -58,9 +58,9 @@ export function RealtimeStatus() {
           setRetrying(true);
           reconnectRealtime();
         }}
-        className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-2xs font-medium text-foreground hover:bg-surface2 disabled:opacity-50 transition-colors"
+        className="inline-flex items-center gap-1.5 shrink-0 rounded-md px-2 py-1 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50 transition-colors"
       >
-        <RefreshCw className={cn('size-3', (connecting || retrying) && 'animate-spin')} />
+        <RefreshCw className={cn('size-3', (connecting || retrying) && 'motion-safe:animate-spin')} />
         Retry
       </button>
     </div>

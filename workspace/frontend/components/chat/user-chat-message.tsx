@@ -10,6 +10,7 @@ import { copyWithToast } from '@/lib/desktop';
 import { ContextMenu, ContextMenuTrigger, ContextMenuContent, ContextMenuItem } from '@/components/ui/context-menu';
 import { MarkdownContent } from './markdown-content';
 import { MessageAttachments, type Attachment } from './message-attachments';
+import { isAssignmentPlan } from '@/lib/assignments';
 import type { WorkspaceMessage } from '@/lib/types';
 
 interface UserChatMessageProps {
@@ -37,6 +38,8 @@ export const UserChatMessage = memo(function UserChatMessage({
   onRegenerate,
   onQuoteReply,
 }: UserChatMessageProps) {
+  const assignments = message.metadata.assignments;
+  const split = isAssignmentPlan(assignments);
   const currentUserId = currentUser.id.trim();
   const senderId = (message.senderId || '').replace(/^human:/, '').trim();
   const isCurrentUser = Boolean(
@@ -68,23 +71,33 @@ export const UserChatMessage = memo(function UserChatMessage({
     <ContextMenu>
       <ContextMenuTrigger asChild>
         <Message
-          align="end"
           className={cn(
             'group/usermsg relative select-text selectable',
-            hideHeader ? 'py-1' : 'py-2',
-            !hideHeader && 'mt-1.5',
+            hideHeader ? 'py-1' : 'py-2.5',
           )}
         >
-          <MessageContent className="max-w-[min(86%,45rem)] gap-1">
-            {!hideHeader && !isCurrentUser && <MessageHeader className="pe-1">{message.senderName}</MessageHeader>}
-            <MessageBubble>
+          <MessageContent className="gap-1">
+            {!hideHeader && (
+              <MessageHeader className="justify-between gap-3 px-0.5">
+                <span className="min-w-0 truncate font-semibold text-foreground">{isCurrentUser ? 'You' : message.senderName}</span>
+                {timestamp && <time className="shrink-0 tabular-nums">{timestamp}</time>}
+              </MessageHeader>
+            )}
+            <MessageBubble className="w-full rounded-md border-l-2 border-selection-border bg-surface2 px-3.5 py-2.5">
               <div className="reading-prose font-normal">
-                <MarkdownContent
-                  content={message.content}
-                  agentNames={agentNames}
-                  sessionId={message.sessionId}
-                  workingDir={workingDir}
-                />
+                {split ? (
+                  <div className="space-y-2" aria-label="Assigned tasks" role="group">
+                    {assignments.context && <MarkdownContent content={assignments.context} sessionId={message.sessionId} workingDir={workingDir} />}
+                    {assignments.items.map(({ agent, instruction }) => (
+                      <div key={agent} className="grid gap-0.5 border-t border-border/70 pt-2 sm:grid-cols-[minmax(0,7rem)_minmax(0,1fr)] sm:gap-2">
+                        <span className="truncate text-[13px] font-medium text-primary" title={agent}>@{agent}</span>
+                        <div className="min-w-0 whitespace-pre-wrap">{instruction}</div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <MarkdownContent content={message.content} agentNames={agentNames} sessionId={message.sessionId} workingDir={workingDir} />
+                )}
                 <MessageAttachments items={attachments} />
               </div>
             </MessageBubble>
@@ -130,7 +143,7 @@ export const UserChatMessage = memo(function UserChatMessage({
                 </span>
               )}
 
-              {timestamp && (
+              {timestamp && hideHeader && (
                 <span className="text-3xs text-foreground-extra-muted/70 font-mono tabular-nums">
                   {timestamp}
                 </span>

@@ -67,7 +67,7 @@ export const ThinkingMessage = memo(function ThinkingMessage({ sender, messages,
         <AgentAvatar
           name={sender}
           agentType={agent?.agentType}
-          size={28}
+          size={21}
           className="mt-0.5 shrink-0"
         />
         <div className="flex-1 min-w-0 space-y-1.5">

@@ -25,8 +25,8 @@ var (
 	rrIndexMap        = make(map[string]int) // channelID -> last routed index
 )
 
-// RelaySystemAlert posts a lightweight system notice into a channel without waking agents.
-func RelaySystemAlert(workspaceID, target, alertContent string) {
+// Relay a queue notice for legacy clients without waking agents.
+func relayQueueNotice(workspaceID, target, alertContent, agent, taskID string) {
 	if db.DB == nil {
 		return
 	}
@@ -41,6 +41,8 @@ func RelaySystemAlert(workspaceID, target, alertContent string) {
 	}
 	metadata := map[string]interface{}{
 		"target_agents": []string{noResponseAgent},
+		"queue_notice":  agent,
+		"task_id":       taskID,
 	}
 
 	payloadBytes, _ := json.Marshal(payload)
@@ -87,6 +89,9 @@ func routeMessage(tx *gorm.DB, workspaceID string, channel *models.Channel, req 
 		return nil, false, nil
 	}
 	if _, explicit := req.Metadata["target_agents"]; explicit {
+		if _, split := req.Metadata["assignments"]; split {
+			return nil, false, errAssignment
+		}
 		return nil, false, nil
 	}
 
@@ -101,7 +106,7 @@ func routeMessage(tx *gorm.DB, workspaceID string, channel *models.Channel, req 
 		}
 	}
 
-	if messageType(req.Payload) != "chat" {
+	if messageType(req.Payload) != "chat" || req.Metadata["tool_approval_request"] != nil || req.Metadata["tool_approval_response"] != nil {
 		return nil, false, nil
 	}
 	if !isHumanSource(req.Source) && !isAgentSource(req.Source) {
@@ -112,6 +117,9 @@ func routeMessage(tx *gorm.DB, workspaceID string, channel *models.Channel, req 
 	if err := database.Select("agent_name", "agent_type", "status", "last_heartbeat").
 		Where("workspace_id = ?", workspaceID).Find(&wsMembers).Error; err != nil {
 		return nil, false, err
+	}
+	if _, split := req.Metadata["assignments"]; split {
+		return assignmentTargets(req, onlineParticipants(wsMembers))
 	}
 	allWorkspaceAgents := make([]string, 0, len(wsMembers))
 	for _, m := range wsMembers {

@@ -333,7 +333,9 @@ export function describeStep(
 export function toolAction(display: string): string {
   const name = display.toLowerCase();
   if (/^(read|view|cat|open)/.test(name)) return 'read';
+  if (/^(write|create)/.test(name)) return 'write';
   if (/(edit|write|patch|replace|create)/.test(name)) return 'edit';
+  if (/^(grep|glob|search|find)/.test(name)) return 'search';
   if (/(bash|shell|exec|command|terminal|^run)/.test(name)) return 'run';
   return display;
 }

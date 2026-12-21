@@ -5,28 +5,17 @@ import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Switch } from '@/components/ui/switch';
 import { useState, useEffect, useCallback } from 'react';
-import { X, Copy, Check, Plus, Globe, Folder, Monitor, UserRoundCog, Cloud, Trash2, KeyRound, RefreshCw, Sparkles, ExternalLink, Terminal, ShieldCheck, ShieldX, Activity, Power, Cpu, ChevronDown, ChevronRight, Coins } from 'lucide-react';
+import { X, Copy, Check, Plus, Globe, Folder, Monitor, UserRoundCog, Cloud, Trash2, KeyRound, RefreshCw, Sparkles, ExternalLink, Terminal, ShieldCheck, ShieldX, Activity, Power, ChevronRight, Coins } from 'lucide-react';
 import { useLayout } from '@/components/layout/layout-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { AgentAvatar } from '@/components/agents/agent-avatar';
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard';
-import { parseReportedModels, type AgentModelOption } from '@/components/chat/agent-model-switcher';
-import {
-  currentModelFor,
-  setCurrentModel as publishCurrentModel,
-  useAgentModels,
-} from '@/lib/agent-model-store';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
+import { AgentModelSwitcher } from '@/components/chat/agent-model-switcher';
+import { hydrateAgentModels, parseReportedModels } from '@/lib/agent-model-store';
 import { workspaceApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { toast } from '@/lib/toast';
 import type { AgentApproval, AgentLogEntry, AgentRuntime, CloudAgentConfig, AgentUsage } from '@/lib/types';
-import { isComposing } from '@/lib/ime';
 import { summarizeAgentTurns, useAgentTurns } from '@/lib/use-agent-turns';
 
 function fmtTokens(n?: number | null): string {
@@ -44,7 +33,7 @@ function fmtWindow(n?: number | null): string {
 }
 
 export function AgentProfilePanel() {
-  const { selectedAgentName, setSelectedAgentName, isMobile, setActiveRightTab, openNewThread } = useLayout();
+  const { selectedAgentName, setSelectedAgentName, isMobile, openNewThread } = useLayout();
   const { agents, refreshWorkspace, refreshAgents, workingAgentNames } = useWorkspace();
   const { rows: turnRows } = useAgentTurns();
   const { isCopied, copyToClipboard } = useCopyToClipboard();
@@ -59,11 +48,6 @@ export function AgentProfilePanel() {
   const [logs, setLogs] = useState<AgentLogEntry[]>([]);
   const [approvals, setApprovals] = useState<AgentApproval[]>([]);
   const [loadingDiagnostics, setLoadingDiagnostics] = useState(false);
-  const [currentModel, setCurrentModel] = useState<string | null>(null);
-  const [availableModels, setAvailableModels] = useState<AgentModelOption[]>([]);
-  const [switchingModel, setSwitchingModel] = useState(false);
-  const [customModelInput, setCustomModelInput] = useState('');
-  const [isEnteringCustom, setIsEnteringCustom] = useState(false);
   const [usage, setUsage] = useState<AgentUsage | null>(null);
 
   const refreshDiagnostics = useCallback(async () => {
@@ -83,46 +67,19 @@ export function AgentProfilePanel() {
     }
   }, [agentName, loadingDiagnostics]);
 
-  const offlineHint = 'Agent offline — connect it first';
   useEffect(() => {
     if (!agentName || !canConfigure) return;
     let active = true;
     workspaceApi.getAgentUsage(agentName).then((data) => {
       if (!active || !data) return;
       setUsage(data);
-      setCurrentModel(data.current_model || null);
-      setAvailableModels(parseReportedModels(data.available_models));
+      hydrateAgentModels(agentName, {
+        options: parseReportedModels(data.available_models),
+        current: data.current_model,
+      });
     }).catch(() => {});
     return () => { active = false; };
   }, [agentName, canConfigure]);
-
-  /*
-    Mirror a switch made on another surface into this panel's own state.
-    `currentModel` drives five render sites here; syncing the one value is
-    less invasive than threading the store through all of them.
-  */
-  const modelState = useAgentModels();
-  const sharedModel = agent ? currentModelFor(modelState, agent.agentName) : undefined;
-  useEffect(() => {
-    if (sharedModel && sharedModel !== currentModel) setCurrentModel(sharedModel);
-  }, [sharedModel, currentModel]);
-
-  const handleSwitchModel = async (newModelId: string) => {
-    if (!agent || switchingModel || !canConfigure) return;
-    setSwitchingModel(true);
-    try {
-      await workspaceApi.sendAgentControl(agent.agentName, 'set_model', { model: newModelId });
-      setCurrentModel(newModelId);
-      // And to the shared store, so the composer chip agrees without
-      // waiting for its own poll.
-      publishCurrentModel(agent.agentName, newModelId);
-      toast.success(`@${agent.agentName} model switched to ${newModelId}`);
-    } catch (e) {
-      toast.error(`Could not switch model: ${e instanceof Error ? e.message : String(e)}`);
-    } finally {
-      setSwitchingModel(false);
-    }
-  };
 
   const resolveApproval = useCallback(async (approval: AgentApproval, status: 'approved' | 'rejected') => {
     try {
@@ -299,7 +256,7 @@ export function AgentProfilePanel() {
             <button
               type="button"
               onClick={() => setSelectedAgentName(null)}
-              className="size-7 flex items-center justify-center rounded-md hover:bg-surface2 text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+              className="size-7 flex items-center justify-center rounded-md hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/45 text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
             >
               <X className="size-4" />
             </button>
@@ -328,7 +285,7 @@ export function AgentProfilePanel() {
         {/* Scrollable content */}
         <div className="flex-1 overflow-y-auto px-3.5 space-y-3">
           {/* Description */}
-          <div className="rounded-lg border overflow-hidden">
+          <div className="overflow-hidden border-y border-border">
             <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
               <span className="text-xs font-medium">Description</span>
             </div>
@@ -359,7 +316,7 @@ export function AgentProfilePanel() {
           </div>
 
           {/* Connection Details */}
-          <div className="rounded-lg border overflow-hidden">
+          <div className="overflow-hidden border-y border-border">
             <div className="px-3.5 py-2.5 border-b">
               <span className="text-xs font-medium">Connection Details</span>
             </div>
@@ -394,7 +351,7 @@ export function AgentProfilePanel() {
           </div>
 
           {/* Autostart on Launch Toggle */}
-          <div className="rounded-lg border overflow-hidden">
+          <div className="overflow-hidden border-y border-border">
             <div className="px-3.5 py-3 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 min-w-0">
                 <Power className={cn('size-4 shrink-0', agent.autostart ? 'text-primary' : 'text-muted-foreground')} />
@@ -416,139 +373,16 @@ export function AgentProfilePanel() {
             </div>
           </div>
 
-          {/* Model Configuration Card */}
-          <div className="rounded-lg border overflow-hidden">
-            <div className="px-3.5 py-2.5 flex items-center justify-between">
-              <div className="flex items-center gap-1.5">
-                <Cpu className="size-3 text-primary" />
-                <span className="text-xs font-medium">Model Configuration</span>
-              </div>
-              {switchingModel && <RefreshCw className="size-3 animate-spin text-muted-foreground" />}
+          {isOnline && (
+            <div className="flex items-center justify-between gap-2 border-b border-border py-2">
+              <p className="text-xs font-medium">Agent default model</p>
+              <AgentModelSwitcher agentName={agent.agentName} scope="agent" />
             </div>
-            <div className="p-3.5 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-2xs text-muted-foreground">Model</span>
-                <span className="text-xs font-mono font-medium text-foreground truncate max-w-[180px]">
-                  {currentModel || 'Environment default'}
-                </span>
-              </div>
-
-              <div className="pt-1">
-                <DropdownMenu onOpenChange={(open) => { if (!open) { setIsEnteringCustom(false); setCustomModelInput(''); } }}>
-                  <DropdownMenuTrigger asChild>
-                    <Hint label={canConfigure ? undefined : offlineHint}>
-                      <button
-                        type="button"
-                        disabled={switchingModel || !canConfigure}
-                        className={cn(
-                          'w-full flex items-center justify-between px-2.5 py-1.5 rounded-md border text-xs font-medium transition-colors',
-                          canConfigure
-                            ? 'bg-surface2/60 hover:bg-surface2 text-foreground'
-                            : 'bg-surface2/30 text-muted-foreground/60 cursor-not-allowed',
-                          'disabled:opacity-50'
-                        )}
-                      >
-                        <span className="truncate">
-                          {availableModels.find((m) => m.id === currentModel)?.name || currentModel || 'Choose a model…'}
-                        </span>
-                        <ChevronDown className="size-3 text-muted-foreground ml-1 shrink-0" />
-                      </button>
-                    </Hint>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start" className="w-72 sm:w-80 p-1 bg-surface1/95 backdrop-blur-xl max-h-[380px] overflow-y-auto">
-                    {availableModels.map((m) => (
-                      <DropdownMenuItem
-                        key={m.id}
-                        onClick={() => handleSwitchModel(m.id)}
-                        className={cn(
-                          'flex items-center justify-between px-2 py-1.5 text-xs rounded',
-                          currentModel === m.id && 'font-bold text-primary bg-surface3'
-                        )}
-                      >
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <span className="truncate">{m.name}</span>
-                          {(m.id.toLowerCase().includes('free') || m.name.toLowerCase().includes('free')) && (
-                            <span className="text-3xs px-1.5 py-0.2 rounded-full bg-status-muted-success text-status-success font-bold uppercase shrink-0">
-                              Free
-                            </span>
-                          )}
-                        </div>
-                        {currentModel === m.id && <Check className="size-3 text-primary ml-1 shrink-0" />}
-                      </DropdownMenuItem>
-                    ))}
-
-                    {isEnteringCustom ? (
-                      <div
-                        className="p-1.5 space-y-1.5 mt-2"
-                        onClick={(e) => e.stopPropagation()}
-                        onKeyDown={(e) => e.stopPropagation()}
-                      >
-                        <input
-                          type="text"
-                          value={customModelInput}
-                          onChange={(e) => setCustomModelInput(e.target.value)}
-                          onKeyDown={(e) => {
-                            e.stopPropagation();
-                            if (isComposing(e)) return;
-                            if (e.key === 'Enter' && customModelInput.trim()) {
-                              handleSwitchModel(customModelInput.trim());
-                              setIsEnteringCustom(false);
-                              setCustomModelInput('');
-                            } else if (e.key === 'Escape') {
-                              setIsEnteringCustom(false);
-                              setCustomModelInput('');
-                            }
-                          }}
-                          placeholder="Model ID, e.g. o3, claude-sonnet-4, deepseek-r1"
-                          className="w-full px-2 py-1 text-2xs font-mono rounded border bg-surface2 focus:ring-1 focus:ring-primary/40 text-foreground"
-                          autoFocus
-                        />
-                        <div className="flex gap-1 justify-end">
-                          <button
-                            type="button"
-                            onClick={() => { setIsEnteringCustom(false); setCustomModelInput(''); }}
-                            className="px-2 py-0.5 text-3xs rounded border hover:bg-surface2 text-muted-foreground"
-                          >
-                            Cancel
-                          </button>
-                          <button
-                            type="button"
-                            disabled={!customModelInput.trim()}
-                            onClick={() => {
-                              if (customModelInput.trim()) {
-                                handleSwitchModel(customModelInput.trim());
-                                setIsEnteringCustom(false);
-                                setCustomModelInput('');
-                              }
-                            }}
-                            className="px-2 py-0.5 text-3xs rounded bg-primary text-primary-foreground font-medium disabled:opacity-50"
-                          >
-                            Confirm
-                          </button>
-                        </div>
-                      </div>
-                    ) : (
-                      <DropdownMenuItem
-                        onSelect={(e) => {
-                          e.preventDefault();
-                          setIsEnteringCustom(true);
-                          setCustomModelInput(currentModel || '');
-                        }}
-                        className="flex items-center justify-between px-2 py-1.5 text-xs rounded text-muted-foreground hover:text-foreground border-t border-border/60 mt-1"
-                      >
-                        <span>Custom model…</span>
-                      </DropdownMenuItem>
-                    )}
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </div>
-
-            </div>
-          </div>
+          )}
 
           {usage && (
-            <div className="rounded-lg border overflow-hidden">
-              <div className="px-3.5 py-2.5 flex items-center justify-between border-b border-border/60">
+            <div className="overflow-hidden border-y border-border">
+              <div className="px-3.5 py-2 flex items-center justify-between border-b border-border/60">
                 <div className="flex items-center gap-1.5">
                   <Coins className="size-3 text-primary" />
                   <span className="text-xs font-medium">Token Usage & Context</span>
@@ -557,13 +391,13 @@ export function AgentProfilePanel() {
               </div>
               <div className="p-3.5 space-y-2.5">
                 <div className="grid grid-cols-2 gap-2 text-2xs">
-                  <div className="p-2 rounded-lg bg-surface2/40 border border-border/60">
+                  <div className="min-w-0 rounded-md bg-muted/60 p-2">
                     <div className="text-3xs text-muted-foreground">Context Window</div>
                     <div className="font-semibold font-mono tabular-nums text-foreground mt-0.5">
                       {fmtWindow(usage?.context_window_size)}
                     </div>
                   </div>
-                  <div className="p-2 rounded-lg bg-surface2/40 border border-border/60">
+                  <div className="min-w-0 rounded-md bg-muted/60 p-2">
                     <div className="text-3xs text-muted-foreground">Last Prompt</div>
                     <div className="font-semibold font-mono tabular-nums text-foreground mt-0.5">
                       {usage?.last_prompt_tokens ? fmtTokens(usage.last_prompt_tokens) : '—'}
@@ -572,13 +406,13 @@ export function AgentProfilePanel() {
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 text-2xs">
-                  <div className="p-2 rounded-lg bg-surface2/40 border border-border/60">
+                  <div className="min-w-0 rounded-md bg-muted/60 p-2">
                     <div className="text-3xs text-muted-foreground">Total Tokens</div>
                     <div className="font-semibold font-mono tabular-nums text-foreground mt-0.5">
                       {usage?.total_tokens ? fmtTokens(usage.total_tokens) : '—'}
                     </div>
                   </div>
-                  <div className="p-2 rounded-lg bg-surface2/40 border border-border/60">
+                  <div className="min-w-0 rounded-md bg-muted/60 p-2">
                     <div className="text-3xs text-muted-foreground">Prompt / Comp</div>
                     <div className="font-mono text-3xs tabular-nums text-muted-foreground mt-0.5 truncate">
                       {usage?.total_prompt_tokens || usage?.total_completion_tokens
@@ -593,7 +427,7 @@ export function AgentProfilePanel() {
 
           {/* Cloud config management */}
           {isCloud && cloudConfig && (
-            <div className="rounded-lg border overflow-hidden">
+            <div className="overflow-hidden border-y border-border">
               <div className="px-3.5 py-2.5 border-b">
                 <span className="text-xs font-medium">Cloud Configuration</span>
               </div>
@@ -745,7 +579,7 @@ export function AgentProfilePanel() {
               'sn-md-to-html-report': { name: 'SenseNova HTML Report', logo: 'https://avatars.githubusercontent.com/u/215225587' },
             };
             return (
-              <div className="rounded-lg border overflow-hidden">
+              <div className="overflow-hidden border-y border-border">
                 <div className="px-3.5 py-2.5 flex items-center gap-1.5">
                   <Sparkles className="size-3 text-status-warning" />
                   <span className="text-xs font-medium">Installed Skills</span>

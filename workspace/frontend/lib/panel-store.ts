@@ -7,7 +7,7 @@
  * the main-content spacer agree on one number.
  */
 
-export const DEFAULT_SIDEBAR_WIDTH = 320;
+export const DEFAULT_SIDEBAR_WIDTH = 264;
 export const MIN_SIDEBAR_WIDTH = 200;
 export const MAX_SIDEBAR_WIDTH = 600;
 
@@ -18,7 +18,7 @@ export const SIDEBAR_WIDTH_CSS_VAR = '--sidebar-width';
 export function clampSidebarWidth(width: number): number {
   if (!Number.isFinite(width)) return DEFAULT_SIDEBAR_WIDTH;
   const rounded = Math.round(width);
-  // Magnetic snap to DEFAULT_SIDEBAR_WIDTH (320px) within ±8px range
+  // Magnetic snap to DEFAULT_SIDEBAR_WIDTH within ±8px range
   if (Math.abs(rounded - DEFAULT_SIDEBAR_WIDTH) <= 8) {
     return DEFAULT_SIDEBAR_WIDTH;
   }

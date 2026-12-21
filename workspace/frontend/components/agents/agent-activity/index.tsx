@@ -1,7 +1,7 @@
 "use client";
 // beui.dev/components/agents/chat-app
 
-import { ChevronDown } from "lucide-react";
+import { ChevronRight, ListTree } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   type ReactNode,
@@ -20,7 +20,7 @@ import {
   SPRING_SWAP,
 } from "@/lib/ease";
 import { cn } from "@/lib/utils";
-import { ActivityRow } from "./activity-row";
+import { ActivityRow, ToolRow } from "./activity-row";
 import type {
   AgentActivityContentType,
   AgentActivityItem,
@@ -117,7 +117,15 @@ function getSummary(
   return `Completed ${items.length} ${items.length === 1 ? "step" : "steps"}`;
 }
 
-export function AgentActivity({
+export function AgentActivity(props: AgentActivityProps) {
+  const item = props.items[0];
+  if (props.status === "complete" && props.items.length === 1 && item.type === "tool" && props.open === undefined) {
+    return <ToolRow key={item.id} item={item} defaultOpen={props.defaultOpen} />;
+  }
+  return <ActivityList {...props} />;
+}
+
+function ActivityList({
   items,
   contentType: initialContentType,
   status = "working",
@@ -153,7 +161,7 @@ export function AgentActivity({
     ? getContentType(items)
     : (initialContentType ?? "mixed");
   const cappedHeight = Math.min(contentHeight, Math.max(0, maxHeight));
-  const viewportHeight = working ? Math.max(0, maxHeight) : cappedHeight;
+  const viewportHeight = cappedHeight;
   const capped = contentHeight > maxHeight;
   const streamOffset = working
     ? Math.min(0, viewportHeight - contentHeight)
@@ -217,8 +225,9 @@ export function AgentActivity({
           aria-expanded={expanded}
           aria-controls={contentId}
           onClick={toggle}
-          className="group flex h-7 min-w-0 items-center gap-1.5 rounded-md text-left font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+          className="group flex h-7 max-w-full items-center gap-2 rounded-md text-left text-[13px] font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
         >
+          <ListTree aria-hidden className="size-4 shrink-0" />
           <span className="truncate">
             {renderCompletedStatus
               ? renderCompletedStatus({ summary: completedSummary, duration })
@@ -226,11 +235,11 @@ export function AgentActivity({
           </span>
           <motion.span
             aria-hidden="true"
-            animate={{ rotate: expanded ? 180 : 0 }}
+            animate={{ rotate: expanded ? 90 : 0 }}
             transition={reduce ? { duration: 0 } : SPRING_SWAP}
             className="inline-flex shrink-0 text-muted-foreground/70 group-hover:text-foreground"
           >
-            <ChevronDown className="size-3.5" />
+            <ChevronRight className="size-3" />
           </motion.span>
         </button>
       )}
@@ -256,7 +265,7 @@ export function AgentActivity({
             initial={false}
             animate={{ y: streamOffset }}
             transition={reduce ? { duration: 0 } : SPRING_LAYOUT}
-            className={cn("space-y-0.5 py-2", contentClassName)}
+            className={cn("ml-2 space-y-0.5 border-l border-border py-0.5 pl-3.5", contentClassName)}
           >
             <AnimatePresence mode="popLayout">
               {items.map((item) => (

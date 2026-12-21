@@ -28,7 +28,7 @@ export function MessageBubble({ className, ...props }: ComponentProps<'div'>) {
     <div
       data-slot="bubble"
       data-variant="muted"
-      className={cn('w-fit max-w-full overflow-hidden rounded-xl bg-muted px-3.5 py-2.5 text-foreground [overflow-wrap:anywhere]', className)}
+      className={cn('w-fit max-w-full overflow-hidden rounded-lg bg-muted px-3.5 py-2.5 text-foreground [overflow-wrap:anywhere]', className)}
       {...props}
     />
   );
@@ -45,7 +45,7 @@ export function PromptInputGroup({ className, ...props }: ComponentProps<'div'>)
       role="group"
       className={cn(
         'relative flex w-full min-w-0 flex-col rounded-xl border border-input bg-card transition-[border-color,box-shadow]',
-        'has-[[data-slot=input-group-control]:focus-visible]:border-ring has-[[data-slot=input-group-control]:focus-visible]:ring-2 has-[[data-slot=input-group-control]:focus-visible]:ring-ring/30',
+        'has-[[data-slot=input-group-control]:focus-visible]:border-ring/50 has-[[data-slot=input-group-control]:focus-visible]:ring-2 has-[[data-slot=input-group-control]:focus-visible]:ring-ring/10',
         className,
       )}
       {...props}
@@ -58,7 +58,7 @@ export function PromptInputTextarea({ className, ...props }: ComponentProps<'tex
     <textarea
       data-slot="input-group-control"
       className={cn(
-        'scrollbar-hide block min-h-10 w-full resize-none overflow-y-auto bg-transparent px-3.5 py-2.5 text-sm leading-relaxed text-foreground outline-hidden placeholder:text-muted-foreground disabled:opacity-60',
+        'scrollbar-hide block min-h-14 w-full resize-none overflow-y-auto bg-transparent px-3.5 py-3 text-sm leading-relaxed text-foreground outline-hidden placeholder:text-muted-foreground disabled:opacity-60',
         className,
       )}
       {...props}
@@ -67,7 +67,7 @@ export function PromptInputTextarea({ className, ...props }: ComponentProps<'tex
 }
 
 export function PromptInputAddon({ className, ...props }: ComponentProps<'div'>) {
-  return <div data-slot="input-group-addon" data-align="block-end" className={cn('flex w-full min-w-0 items-center justify-between gap-2 px-2 pb-2', className)} {...props} />;
+  return <div data-slot="input-group-addon" data-align="block-end" className={cn('flex w-full min-w-0 items-center justify-between gap-2 border-t border-border/70 px-2.5 py-1.5', className)} {...props} />;
 }
 
 export function ApprovalItem({ className, ...props }: ComponentProps<'div'>) {
@@ -79,7 +79,7 @@ export function ApprovalItemHeader({ className, ...props }: ComponentProps<'div'
 }
 
 export function ApprovalItemMedia({ className, ...props }: ComponentProps<'span'>) {
-  return <span data-slot="item-media" aria-hidden="true" className={cn('grid size-7 shrink-0 place-items-center rounded-md border border-border bg-muted text-muted-foreground [&>svg]:size-4', className)} {...props} />;
+  return <span data-slot="item-media" aria-hidden="true" className={cn('grid size-7 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground [&>svg]:size-4', className)} {...props} />;
 }
 
 export function ApprovalItemContent({ className, ...props }: ComponentProps<'div'>) {

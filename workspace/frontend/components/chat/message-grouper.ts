@@ -1,4 +1,4 @@
-import { isThinkingText } from './message-kinds';
+import { isExecutionStep, isThinkingText } from './message-kinds';
 import { deduplicateAndSortMessages } from '@/lib/types';
 import type { WorkspaceMessage } from '@/lib/types';
 
@@ -34,6 +34,11 @@ export type MessageGroup =
   */
   | { type: 'daybreak'; key: string; label: string };
 
+function isSingleTextStream(steps: WorkspaceMessage[]) {
+  return steps.every((step) => isThinkingText(step) &&
+    Boolean(step.metadata.reply_preview) === Boolean(steps[0].metadata.reply_preview));
+}
+
 export function groupMessages(messages: WorkspaceMessage[], isChannelActive = false): MessageGroup[] {
   const groups: MessageGroup[] = [];
   // Steps and thinking are held PER SENDER: in a multi-agent channel several agents work at
@@ -54,7 +59,7 @@ export function groupMessages(messages: WorkspaceMessage[], isChannelActive = fa
   const flushOrphanSteps = (forceSettled?: boolean) => {
     for (const [sender, own] of pendingSteps) {
       if (own.length === 0) continue;
-      const thinkingOnly = own.every(isThinkingText);
+      const thinkingOnly = isSingleTextStream(own);
       const lastStep = own[own.length - 1];
       const isRecent = lastStep?.createdAt ? Date.now() - new Date(lastStep.createdAt).getTime() < 60_000 : false;
       const isSettled = forceSettled || !isChannelActive || !isRecent;
@@ -93,7 +98,7 @@ export function groupMessages(messages: WorkspaceMessage[], isChannelActive = fa
         actType: String(msg.metadata.act_type),
         summary: msg.metadata.summary ? String(msg.metadata.summary) : undefined,
       });
-    } else if (msg.messageType === 'thinking' || msg.messageType === 'status' || msg.messageType === 'todos') {
+    } else if (isExecutionStep(msg)) {
       const own = pendingSteps.get(msg.senderName);
       if (own && own.length > 0) {
         const lastStep = own[own.length - 1];
@@ -103,7 +108,7 @@ export function groupMessages(messages: WorkspaceMessage[], isChannelActive = fa
         // If there's a gap exceeding the burst window (5 minutes) between consecutive steps,
         // the older steps belonged to an abandoned/prior execution. Flush them as settled.
         if (gap > BURST_WINDOW_MS) {
-          const thinkingOnly = own.every(isThinkingText);
+          const thinkingOnly = isSingleTextStream(own);
           groups.push(
             thinkingOnly
               ? { type: 'thinking', sender: msg.senderName, messages: [...own], settled: true }
@@ -119,7 +124,7 @@ export function groupMessages(messages: WorkspaceMessage[], isChannelActive = fa
     } else {
       const own = takeSteps(msg.senderName);
       if (own) {
-        const thinkingOnly = own.every(isThinkingText);
+        const thinkingOnly = isSingleTextStream(own);
         groups.push(
           thinkingOnly
             ? { type: 'thinking', sender: msg.senderName, messages: own, settled: true }

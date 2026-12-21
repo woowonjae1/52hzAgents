@@ -1,33 +1,9 @@
 import { cn } from '@/lib/utils';
 
-/**
- * ONE RECIPE FOR THE STATUS CHIPS IN A VIEW HEADER.
- *
- * The thread header carries five controls on one 48px row — orchestration
- * mode, the quota/context capsule, the git branch, the Studio toggle and the
- * overflow menu — and they were built in four different files, so they arrived
- * in four different shapes. `AgentQuotaCapsule` and `ContextHealthIndicator`
- * had already converged on `px-2.5 py-1 rounded-full … border-border` (by
- * copy, not by reference); `GitChip` used the same padding with `rounded-lg`
- * and `border-border-accent`. Same size, different corners, different rule
- * weight, sitting 8px apart.
- *
- * That is the composer's bottom row all over again, and it has the same fix:
- * the shape is a decision, so it lives in one place and the call sites import
- * it. What each chip still owns is its own CONTENT and its own semantic
- * states — a warning tint, a dirty-branch colour — because those say something
- * the shape does not.
- *
- * `rounded-full` over `rounded-lg`: these are status objects, not buttons that
- * perform an action, and the pill reads that way next to the two square icon
- * buttons at the end of the row. The header's own grouping relies on that
- * contrast — pills report, squares act — so a chip that squares itself off
- * quietly breaks the one thing organising the row.
- */
 export const headerChipClass = cn(
-  'inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full text-2xs font-medium select-none',
-  'border border-border/80 text-foreground bg-surface2/70 hover:bg-surface3/90',
-  'ui-transition duration-150 desktop-tactile',
+  'inline-flex items-center gap-1.5 h-7 px-2 rounded-md text-xs font-medium select-none',
+  'border border-transparent text-muted-foreground hover:text-foreground hover:bg-muted',
+  'transition-colors',
   'focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring',
 );
 
@@ -35,7 +11,7 @@ export const headerChipClass = cn(
  * The icon buttons at the end of the header row. Precision corners, tactile press.
  */
 export const headerIconButtonClass = cn(
-  'size-7.5 rounded-md flex items-center justify-center transition-all duration-150 desktop-tactile',
-  'text-foreground-muted hover:text-foreground hover:bg-surface2/80 active:bg-surface3',
+  'size-7 shrink-0 rounded-md flex items-center justify-center transition-colors',
+  'text-foreground-muted hover:text-foreground hover:bg-muted active:bg-surface3 data-[state=open]:bg-muted data-[state=open]:text-foreground',
   'focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring',
 );

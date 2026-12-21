@@ -175,50 +175,8 @@ export function Sidebar() {
   return (
     <aside
       className={cn(
-        // `top` clears the titlebar band, which is 0px in the browser. The
-        // sidebar is `fixed`, so the wrapper's padding does not reach it.
-        /*
-          The sidebar's outer edge is the vertical half of the one seam that
-          matters — chrome against content — so it draws `--border-chrome`
-          rather than the same hairline used between rows INSIDE it. Two
-          different jobs were being done by one alpha.
-
-          And it casts. The shadow here used to be `1px 0 0 0 rgba(0,0,0,0.02)`
-          — a second hairline at 2% alpha, i.e. a shadow with no blur, which is
-          a border by another name and invisible next to a real one. A 3px cast
-          onto the content ground is what makes the rail read as standing in
-          front of the transcript instead of being cut out of the same sheet;
-          in dark it needs a wider, heavier one because the raised material is
-          the lighter of the two and the cast is the only thing separating them
-          below the lit edge.
-        */
-        /*
-          THE VERTICAL RULE STARTS BELOW THE HEADER, NOT AT THE TOP OF THE
-          WINDOW.
-
-          `border-r` runs the full height of the <aside>, and the <aside>
-          starts at y=0. But `SidebarHeader` renders `.app-header` too, so the
-          top 40px of this column and the top 40px of the main pane are the
-          SAME continuous chrome band — and the border was drawing the app's
-          heaviest line straight down the middle of it. One material, cut in
-          half, by the one rule that is supposed to mean "material changes
-          here". Upgrading this border to `--border-chrome` last round did not
-          create the seam, it just made it impossible to miss.
-
-          So the rule moves to an `::after` that starts at `--header-height`.
-          Below that line the sidebar really is chrome against content and the
-          rule is correct; above it, the two halves are simply one band, and
-          the header's own bottom border closes it.
-
-          The SHADOW stays on the <aside>. It cannot move with the border: this
-          element is `overflow-hidden`, which clips a pseudo-element's shadow
-          but never an element's own. The cast is 5% over 4px, so the 40px of
-          it that rides alongside the header is not a visible seam the way a
-          hairline is.
-        */
-        'fixed overflow-hidden bg-surface-sidebar shadow-[2px_0_4px_-1px_rgba(0,0,0,0.05)] dark:shadow-[3px_0_10px_-2px_rgba(0,0,0,0.55)] top-[var(--titlebar-height)] bottom-0 start-0 md:start-[var(--dock-width,48px)] z-20 flex flex-col shrink-0',
-        "after:absolute after:end-0 after:bottom-0 after:w-px after:bg-border-chrome after:content-[''] after:top-[var(--header-height)]",
-        !isSidebarOpen && 'after:hidden',
+        'fixed top-[var(--titlebar-height)] bottom-0 start-0 z-20 flex shrink-0 flex-col overflow-hidden border-e border-border-chrome bg-surface-sidebar',
+        !isSidebarOpen && 'invisible',
         // No width transition mid-drag, or the edge visibly lags the cursor.
         // `width` only — `transition-all` also animated the border, padding and
         // colours on every open/close, and at 300ms the panel visibly trailed

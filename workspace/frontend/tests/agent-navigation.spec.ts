@@ -97,6 +97,11 @@ test('Agent Team navigation and project selection reuse active sessions', async 
   const connect = roster.getByRole('button', { name: 'Connect agent', exact: true });
   await expect(connect).toHaveCount(1);
   await expect(roster.getByRole('button', { name: 'review-station offline' })).toBeVisible();
+  const filters = roster.getByRole('group', { name: 'Filter agents' });
+  await filters.getByRole('button', { name: /Offline/ }).click();
+  await expect(roster.getByRole('button', { name: 'review-station offline' })).toBeVisible();
+  await expect(roster.getByRole('button', { name: 'claude-architect online' })).toHaveCount(0);
+  await filters.getByRole('button', { name: /All agents/ }).click();
   await expect(page.getByRole('heading', { name: 'Recent sessions' })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Activity', exact: true })).toHaveCount(0);
   const attention = page.getByRole('region', { name: 'Needs your attention' });
@@ -138,6 +143,21 @@ test('Agent Team navigation and project selection reuse active sessions', async 
 
   const project = page.getByRole('button', { name: 'Project demo' });
   await project.click();
+  const board = page.getByRole('region', { name: 'Project work' });
+  const task = board.getByRole('button', { name: 'Open task Architecture Planning', exact: true });
+  await expect(task).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Sessions in demo' }).getByRole('button', { name: 'Architecture Planning' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Architecture Planning' })).toBeVisible();
+  await expect(page.locator('textarea[data-chat-input="true"]')).toBeVisible();
+  await page.getByRole('button', { name: 'Close task detail' }).click();
+  await expect(task).toBeFocused();
+  await expect(page.locator('textarea[data-chat-input="true"]')).toBeHidden();
+  await task.click();
+  await expect(task).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('textarea[data-chat-input="true"]')).toBeVisible();
+  await page.getByRole('button', { name: 'Open session inspector' }).click();
+  await expect(board).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Session activity' })).toBeVisible();
+  await page.getByRole('button', { name: 'Back to task', exact: true }).click();
   await expect(page.locator('textarea[data-chat-input="true"]')).toBeVisible();
 });

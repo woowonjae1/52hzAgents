@@ -1,30 +1,14 @@
 'use client';
 
-import * as React from 'react';
-import {
-  FolderGit2,
-  FileText,
-  Folder,
-  Copy,
-  Check,
-  ExternalLink,
-  Sparkles,
-  Save,
-  CheckCircle2,
-  Layers,
-} from 'lucide-react';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
-import { SegmentedControl } from '@/components/ui/segmented-control';
-import { Hint } from '@/components/ui/hint';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { ChevronDown, Copy, FolderGit2, FolderOpen } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { copyWithToast } from '@/lib/desktop';
 import { useWorkspace } from '@/lib/workspace-context';
 import { workspaceApi } from '@/lib/api';
 import { toast } from '@/lib/toast';
-import { cn } from '@/lib/utils';
 import {
   getProjectName,
   getProjectInstructions,
@@ -38,289 +22,127 @@ export interface ProjectWorkspaceDialogProps {
   dir: string;
 }
 
-type TabType = 'instructions' | 'files';
+export function ProjectWorkspaceDialog({ open, onOpenChange, dir }: ProjectWorkspaceDialogProps) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <ProjectRulesForm key={dir} dir={dir} />
+    </Dialog>
+  );
+}
 
-export function ProjectWorkspaceDialog({
-  open,
-  onOpenChange,
-  dir,
-}: ProjectWorkspaceDialogProps) {
-  const {
-    sessions,
-    setSessionOrchestration,
-  } = useWorkspace();
+function ProjectRulesForm({ dir }: { dir: string }) {
+  const { sessions, setSessionOrchestration } = useWorkspace();
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const [saved, setSaved] = useState('');
+  const [instructions, setInstructions] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [syncFailures, setSyncFailures] = useState(0);
+  const [saveFailed, setSaveFailed] = useState(false);
 
-  const [activeTab, setActiveTab] = React.useState<TabType>('instructions');
-  const [copied, setCopied] = React.useState(false);
+  useEffect(() => {
+    const existing = getProjectInstructions(dir);
+    setSaved(existing);
+    setInstructions(existing);
+  }, [dir]);
 
-  // Instructions State
-  const [instructions, setInstructions] = React.useState('');
-  const [hasUnsavedChanges, setHasUnsavedChanges] = React.useState(false);
-  const [savingInstructions, setSavingInstructions] = React.useState(false);
+  const activeSessions = sessions.filter((session) => session.workingDir === dir && session.status === 'active');
+  const changed = instructions !== saved;
+  const hasPendingSave = changed || syncFailures > 0 || saveFailed;
 
-  const projectName = React.useMemo(() => getProjectName(dir), [dir]);
-
-  // Project Sessions
-  const projectSessions = React.useMemo(() => {
-    return sessions.filter((s) => s.workingDir === dir);
-  }, [sessions, dir]);
-
-  // Load Instructions on open or dir change
-  React.useEffect(() => {
-    if (open && dir) {
-      const saved = getProjectInstructions(dir);
-      setInstructions(saved);
-      setHasUnsavedChanges(false);
-    }
-  }, [open, dir]);
-
-  const handleCopyPath = () => {
-    if (!dir) return;
-    navigator.clipboard.writeText(dir);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
-    toast.success('Project path copied to clipboard');
-  };
-
-  const handleRevealExplorer = async () => {
-    if (!dir) return;
+  async function revealFolder() {
     try {
       await workspaceApi.openLocalPath(dir);
     } catch {
-      toast.error('Could not reveal folder in host file manager');
+      toast.error('Could not open the project folder on the host');
     }
-  };
+  }
 
-  const handleSaveInstructions = async () => {
-    if (!dir) return;
-    setSavingInstructions(true);
+  async function handleSave(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!dir || !hasPendingSave || saving) return;
+    setSaving(true);
+    setSaveFailed(false);
+    const stored = saveProjectInstructions(dir, instructions);
     try {
-      saveProjectInstructions(dir, instructions);
-
-      // Auto-sync instructions to all active sessions in this project
-      const targetSessions = projectSessions.filter((s) => s.status === 'active');
-      let syncCount = 0;
-      for (const s of targetSessions) {
-        try {
-          await setSessionOrchestration(s.sessionId, { instruction: instructions || null });
-          syncCount++;
-        } catch {
-          // Best effort sync per session
-        }
-      }
-
-      setHasUnsavedChanges(false);
-      toast.success(
-        syncCount > 0
-          ? `Project instructions saved & synced to ${syncCount} conversation${syncCount > 1 ? 's' : ''}`
-          : 'Project instructions saved successfully'
-      );
-    } catch {
-      toast.error('Failed to save instructions');
+      const results = await Promise.allSettled(activeSessions.map((session) =>
+        setSessionOrchestration(session.sessionId, { instruction: instructions || null })
+      ));
+      const failures = results.filter((result) => result.status === 'rejected' || !result.value).length;
+      setSyncFailures(failures);
+      setSaveFailed(!stored);
+      if (stored) setSaved(instructions);
+      if (stored && !failures) toast.success('Project instructions saved');
     } finally {
-      setSavingInstructions(false);
+      setSaving(false);
     }
-  };
-
-  const tabOptions = [
-    { value: 'instructions' as const, label: 'Instructions', icon: FileText },
-    { value: 'files' as const, label: 'Files', icon: Folder },
-  ];
+  }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl max-h-[85vh] p-0 flex flex-col overflow-hidden bg-surface0 border-border/80 shadow-2xl rounded-2xl">
-        {/* Header */}
-        <div className="px-6 pr-14 pt-5 pb-4 border-b border-border/60 bg-surface1/60 shrink-0">
-          <div className="flex items-start justify-between gap-4">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="grid size-10 place-items-center rounded-xl bg-primary/10 text-primary border border-primary/20 shrink-0 shadow-xs">
-                <FolderGit2 className="size-5" />
-              </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <DialogTitle className="text-base font-semibold text-foreground truncate">
-                    {projectName}
-                  </DialogTitle>
-                  <span className="text-2xs font-mono px-2 py-0.5 rounded-full bg-surface2 text-muted-foreground border border-border/60 shrink-0">
-                    Project Workspace
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5 mt-1 text-xs text-muted-foreground min-w-0">
-                  <span className="truncate font-mono text-2xs select-all">{dir}</span>
-                  <Hint label={copied ? 'Copied' : 'Copy path'}>
-                    <button
-                      type="button"
-                      onClick={handleCopyPath}
-                      className="p-1 rounded hover:bg-surface2 text-muted-foreground hover:text-foreground shrink-0 transition-colors"
-                    >
-                      {copied ? <Check className="size-3 text-status-success" /> : <Copy className="size-3" />}
-                    </button>
-                  </Hint>
-                  <Hint label="Reveal in File Explorer">
-                    <button
-                      type="button"
-                      onClick={handleRevealExplorer}
-                      className="p-1 rounded hover:bg-surface2 text-muted-foreground hover:text-foreground shrink-0 transition-colors"
-                    >
-                      <ExternalLink className="size-3" />
-                    </button>
-                  </Hint>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 text-2xs text-muted-foreground shrink-0">
-              <span className="flex items-center gap-1 bg-surface2 px-2 py-1 rounded-md border border-border/50">
-                <Layers className="size-3 text-primary" />
-                <span>{projectSessions.length} conversation{projectSessions.length !== 1 ? 's' : ''}</span>
-              </span>
-            </div>
-          </div>
-
-          {/* Segmented Tab Navigation */}
-          <div className="mt-4">
-            <SegmentedControl
-              options={tabOptions}
-              value={activeTab}
-              onValueChange={setActiveTab}
-              size="sm"
-              className="w-full justify-start bg-surface2/70 p-0.5"
-            />
+    <DialogContent className="max-h-[min(85dvh,42rem)] max-w-[40rem] gap-0 overflow-hidden p-0" onOpenAutoFocus={(event) => {
+      event.preventDefault();
+      titleRef.current?.focus();
+    }}>
+      <header className="shrink-0 border-b border-border bg-surface2 px-4 pb-3 pt-4 sm:px-5">
+        <DialogTitle ref={titleRef} tabIndex={-1} className="flex items-center gap-2 pr-8 text-base outline-hidden">
+          <FolderGit2 aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+          <span className="truncate">{getProjectName(dir)}</span>
+        </DialogTitle>
+        <DialogDescription className="sr-only">Edit project instructions or open the project folder.</DialogDescription>
+        <div className="mt-2 flex min-w-0 flex-wrap items-center gap-1.5">
+          <code title={dir} className="min-w-0 flex-1 basis-48 truncate select-all text-xs text-muted-foreground">{dir}</code>
+          <div className="flex shrink-0 items-center gap-0.5">
+            <Button type="button" size="sm" variant="ghost" onClick={() => void copyWithToast(dir, 'Project path copied')}>
+              <Copy className="size-3.5" /> Copy path
+            </Button>
+            <Button type="button" size="sm" variant="ghost" onClick={() => void revealFolder()}>
+              <FolderOpen className="size-3.5" /> Open folder
+            </Button>
           </div>
         </div>
+      </header>
 
-        {/* Content Body */}
-        <div className="flex-1 min-h-0 overflow-y-auto p-6 bg-surface0">
-          {activeTab === 'instructions' && (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
-                    <FileText className="size-4 text-primary" />
-                    Project System Instructions
-                  </h3>
-                  <p className="text-2xs text-muted-foreground mt-0.5">
-                    Persistent instructions and guidelines automatically applied to agents working in this project.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  disabled={savingInstructions || !hasUnsavedChanges}
-                  onClick={handleSaveInstructions}
-                  className={cn(
-                    'inline-flex items-center gap-1.5 text-xs font-medium px-3.5 py-1.5 rounded-lg transition-all shadow-xs',
-                    hasUnsavedChanges
-                      ? 'bg-primary text-primary-foreground hover:opacity-90 ring-1 ring-primary/40'
-                      : 'bg-surface2 text-muted-foreground cursor-not-allowed opacity-60'
-                  )}
-                >
-                  <Save className="size-3.5" />
-                  {savingInstructions ? 'Saving…' : 'Save Instructions'}
-                </button>
-              </div>
-
-              {/* Template Quick Inserts */}
-              <div className="space-y-1.5">
-                <span className="text-2xs font-medium text-muted-foreground flex items-center gap-1">
-                  <Sparkles className="size-3 text-primary" />
-                  Insert template:
-                </span>
-                <div className="flex flex-wrap gap-1.5">
-                  {INSTRUCTION_TEMPLATES.map((tmpl) => (
-                    <button
-                      key={tmpl.id}
-                      type="button"
-                      onClick={() => {
-                        setInstructions((prev) => (prev ? `${prev}\n\n${tmpl.content}` : tmpl.content));
-                        setHasUnsavedChanges(true);
-                      }}
-                      className="text-2xs px-2.5 py-1 rounded-md bg-surface2 hover:bg-surface3 border border-border/60 text-foreground transition-colors hover:border-primary/40"
-                      title={tmpl.description}
-                    >
-                      {tmpl.name}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Textarea */}
-              <div className="relative">
-                <textarea
-                  value={instructions}
-                  onChange={(e) => {
-                    setInstructions(e.target.value);
-                    setHasUnsavedChanges(true);
-                  }}
-                  rows={10}
-                  placeholder="Define technical conventions, test commands, architectural patterns, and guidelines for this repository..."
-                  className="w-full rounded-xl bg-surface1 border border-border/80 p-3.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary transition-all font-mono leading-relaxed"
-                />
-                <div className="flex items-center justify-between text-3xs text-muted-foreground mt-1 px-1">
-                  <span>
-                    {hasUnsavedChanges ? (
-                      <span className="text-status-warning font-medium">Unsaved changes</span>
-                    ) : (
-                      <span className="text-status-success font-medium inline-flex items-center gap-1">
-                        <CheckCircle2 className="size-2.5" /> Saved
-                      </span>
-                    )}
-                  </span>
-                  <span>{instructions.length} characters</span>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {activeTab === 'files' && (
-            <div className="space-y-4">
-              <div>
-                <h3 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
-                  <Folder className="size-4 text-primary" />
-                  Local Repository Files
-                </h3>
-                <p className="text-2xs text-muted-foreground mt-0.5">
-                  Project directory structure and quick file actions.
-                </p>
-              </div>
-
-              <div className="p-4 rounded-xl bg-surface1 border border-border/80 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="min-w-0">
-                    <span className="text-2xs font-medium text-muted-foreground uppercase tracking-wider">Root Path</span>
-                    <p className="text-xs font-mono text-foreground break-all mt-0.5">{dir}</p>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={handleCopyPath}
-                      className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg bg-surface2 hover:bg-surface3 border border-border text-foreground transition-colors"
-                    >
-                      <Copy className="size-3" />
-                      Copy Path
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleRevealExplorer}
-                      className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
-                    >
-                      <ExternalLink className="size-3" />
-                      Open Folder
-                    </button>
-                  </div>
-                </div>
-
-                <div className="h-px bg-border/60 my-2" />
-
-                <div className="flex items-center justify-between text-2xs text-muted-foreground">
-                  <span>Linked Conversations: {projectSessions.length}</span>
-                  <span className="italic">Use File Tree in the main view for full multi-tier browsing</span>
-                </div>
-              </div>
-            </div>
-          )}
+      <form onSubmit={handleSave} className="flex min-h-0 flex-col">
+        <div className="min-h-0 space-y-2.5 overflow-y-auto p-4 sm:p-5">
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="project-instructions" className="text-sm font-semibold">Project instructions</label>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button type="button" size="sm" variant="ghost" disabled={saving}>
+                  Insert template <ChevronDown className="size-3.5" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {INSTRUCTION_TEMPLATES.map((template) => (
+                  <DropdownMenuItem key={template.id} title={template.description} onSelect={() => {
+                    setInstructions((current) => [current.trimEnd(), template.content].filter(Boolean).join('\n\n'));
+                  }}>
+                    {template.name}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+          <textarea
+            id="project-instructions"
+            value={instructions}
+            disabled={saving}
+            onChange={(event) => setInstructions(event.target.value)}
+            placeholder="Add repository conventions, test commands, or review requirements…"
+            className="min-h-32 w-full resize-y rounded-md border border-input bg-background p-3 font-mono text-[13px] leading-relaxed outline-hidden placeholder:text-muted-foreground focus-visible:border-ring/50 focus-visible:ring-2 focus-visible:ring-ring/20"
+            rows={6}
+          />
         </div>
-      </DialogContent>
-    </Dialog>
+        <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-2.5 sm:px-5">
+          <span aria-live="polite" className="text-xs text-muted-foreground">
+            {saving ? 'Applying instructions…' : saveFailed ? 'Local save failed. Try again.'
+              : syncFailures > 0 ? syncFailures + (syncFailures === 1 ? ' conversation could not be synced.' : ' conversations could not be synced.')
+                : changed ? 'Unsaved changes' : activeSessions.length > 0
+                  ? 'Applies to ' + activeSessions.length + (activeSessions.length === 1 ? ' active conversation' : ' active conversations')
+                  : 'No active conversations. Saving stores a local copy.'}
+          </span>
+          <Button type="submit" size="sm" disabled={saving || !hasPendingSave}>Save instructions</Button>
+        </footer>
+      </form>
+    </DialogContent>
   );
 }

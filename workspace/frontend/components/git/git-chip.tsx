@@ -258,7 +258,7 @@ export function GitChip({
           align="end"
           collisionPadding={12}
           aria-label="Git repository"
-          className="w-[min(23rem,calc(100vw-1.5rem))] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto bg-popover p-0 shadow-lg backdrop-blur-none"
+          className="w-[min(21rem,calc(100vw-1.5rem))] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto p-0"
         >
           <div className="flex min-w-0 items-center gap-2.5 px-3.5 pb-3 pt-3.5">
             <GitBranch className="size-4 shrink-0 text-primary" aria-hidden="true" />
@@ -322,7 +322,7 @@ export function GitChip({
               </form>
             </>
           ) : (
-            <div className="flex items-center gap-2 border-t border-border px-3.5 py-2.5 text-xs text-muted-foreground">
+            <div className="flex items-center gap-2 border-t border-border px-3.5 py-2.5 text-[13px] text-muted-foreground" role="status">
               <Check className="size-3.5 text-status-success" aria-hidden="true" />
               Working tree clean
             </div>

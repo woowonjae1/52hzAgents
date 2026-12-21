@@ -6,47 +6,47 @@
 /** Dark Mode Variant **/
 @custom-variant dark (&:is(.dark *));
 
-/* Nordic Fjord. Both themes share the same surface and interaction roles. */
+/* Neutral work surfaces with cool blue selection and interaction accents. */
 :root {
   --fjord-snow: #edf3f7;
   --fjord-mist: #a3bed0;
   --fjord-steel: #3a617e;
   --fjord-ink: #0f1f2e;
 
-  --background: var(--fjord-snow);
-  --foreground: var(--fjord-ink);
-  --card: color-mix(in oklab, var(--background) 45%, white);
+  --background: #ffffff;
+  --foreground: #1a2029;
+  --card: #ffffff;
   --card-foreground: var(--foreground);
   --popover: var(--card);
   --popover-foreground: var(--foreground);
-  --muted: color-mix(in oklab, var(--background) 83%, var(--fjord-mist));
-  --muted-foreground: #435b6d;
-  --secondary: color-mix(in oklab, var(--background) 67%, var(--fjord-mist));
+  --muted: #f2f4f7;
+  --muted-foreground: #606977;
+  --secondary: #e9edf2;
   --secondary-foreground: var(--foreground);
 
   --surface0: var(--background);
   --surface1: var(--muted);
-  --surface2: var(--card);
+  --surface2: color-mix(in oklab, var(--background) 60%, var(--muted));
   --surface3: color-mix(in oklab, var(--muted) 93%, var(--foreground));
   --surface4: color-mix(in oklab, var(--muted) 86%, var(--foreground));
   --surface-diff-empty: color-mix(in oklab, var(--background) 93%, var(--fjord-mist));
-  --surface-sidebar: color-mix(in oklab, var(--background) 75%, var(--fjord-mist));
-  --surface-sidebar-hover: color-mix(in oklab, var(--surface-sidebar) 91%, var(--primary));
-  --surface-sidebar-active: color-mix(in oklab, var(--surface-sidebar) 82%, var(--primary));
+  --surface-sidebar: #f5f6f8;
+  --surface-sidebar-hover: color-mix(in oklab, var(--surface-sidebar) 95%, var(--foreground));
+  --surface-sidebar-active: color-mix(in oklab, var(--surface-sidebar) 93%, var(--foreground));
   --surface-workspace: var(--background);
   --surface-overlay: var(--popover);
   --foreground-muted: var(--muted-foreground);
-  --foreground-extra-muted: #566e80;
+  --foreground-extra-muted: #687281;
 
-  --border: color-mix(in oklab, var(--fjord-steel) 22%, transparent);
-  --border-chrome: color-mix(in oklab, var(--fjord-steel) 29%, transparent);
+  --border: color-mix(in oklab, var(--fjord-ink) 11%, transparent);
+  --border-chrome: color-mix(in oklab, var(--fjord-ink) 10%, transparent);
   --border-accent: color-mix(in oklab, var(--primary) 40%, transparent);
-  --input: color-mix(in oklab, var(--primary) 36%, transparent);
+  --input: color-mix(in oklab, var(--foreground) 17%, transparent);
   --ring: var(--primary);
   --scrollbar-handle: color-mix(in oklab, var(--primary) 30%, transparent);
 
-  --primary: var(--fjord-steel);
-  --primary-foreground: var(--fjord-snow);
+  --primary: #325f9b;
+  --primary-foreground: white;
   --accent: var(--secondary);
   --accent-foreground: var(--secondary-foreground);
   --accent-bright: var(--primary);
@@ -99,9 +99,9 @@
   --terminal-bright-cyan: #176571;
   --terminal-bright-white: var(--foreground);
 
-  --radius: 5px;
-  --chat-column: min(64rem, 100%);
-  --reading-size: 13.5px;
+  --radius: 8px;
+  --chat-column: min(52rem, 100%);
+  --reading-size: 14px;
   --reading-leading: 1.58;
   --reading-tracking: -0.008em;
 
@@ -113,21 +113,21 @@
 }
 
 .dark {
-  --background: var(--fjord-ink);
-  --foreground: var(--fjord-snow);
-  --card: color-mix(in oklab, var(--background) 82%, var(--fjord-steel));
-  --popover: color-mix(in oklab, var(--background) 70%, var(--fjord-steel));
-  --muted: color-mix(in oklab, var(--background) 87%, var(--fjord-steel));
-  --muted-foreground: var(--fjord-mist);
-  --secondary: color-mix(in oklab, var(--background) 68%, var(--fjord-steel));
+  --background: #16181c;
+  --foreground: #e6e9ef;
+  --card: #1f2228;
+  --popover: #24272d;
+  --muted: #23262c;
+  --muted-foreground: #a3abb7;
+  --secondary: #2a2e36;
   --surface-diff-empty: color-mix(in oklab, var(--background) 91%, black);
-  --surface-sidebar: color-mix(in oklab, var(--background) 87%, black);
-  --foreground-extra-muted: #8ca6ba;
+  --surface-sidebar: #121418;
+  --foreground-extra-muted: #939ba8;
 
   --border: color-mix(in oklab, var(--fjord-mist) 17%, transparent);
-  --border-chrome: color-mix(in oklab, var(--fjord-mist) 23%, transparent);
-  --input: color-mix(in oklab, var(--primary) 34%, transparent);
-  --primary: var(--fjord-mist);
+  --border-chrome: color-mix(in oklab, var(--fjord-mist) 13%, transparent);
+  --input: color-mix(in oklab, var(--foreground) 19%, transparent);
+  --primary: #9cc6ff;
   --primary-foreground: var(--fjord-ink);
   --brand-hover: color-mix(in oklab, var(--brand) 80%, var(--fjord-snow));
   --selection: color-mix(in oklab, var(--primary) 14%, transparent);
@@ -685,14 +685,14 @@ html {
    same markup serves both without a single `isDesktop &&` in a className.
 */
 :root {
-  --dock-width: 48px;
-  --sidebar-width: 320px;
+  --dock-width: 0px;
+  --sidebar-width: 264px;
   --sidebar-width-collapsed: 52px;
   --titlebar-height: 0px;
   --window-controls-inset: 0px;
   --traffic-lights-inset: 0px;
   /* One height for every top-level view header. See HEADER_HEIGHT. */
-  --header-height: 40px;
+  --header-height: 52px;
   /* Desktop-native motion. 300ms reads as sluggish next to a real window;
      the shell settles in ~150ms and individual controls faster still. */
   --shell-duration: 150ms;
@@ -793,64 +793,15 @@ html {
   gap: 0.5rem;
   padding-inline-start: 1.25rem;
   padding-inline-end: max(1.25rem, var(--window-controls-inset, 0px));
-  /*
-    `--border-chrome`, not `--border`. This is the boundary the whole shell is
-    organised around — the comment below explains that the titlebar drops its
-    own rule precisely so that this one can be the only line up here. A line
-    carrying that much load cannot be drawn at table-rule alpha.
-  */
-  /*
-    THE LINE IS GONE — TRANSPARENT, NOT REMOVED, SO NO HEADER CHANGES HEIGHT.
-
-    It was the one rule drawn across the top of every view, and it did the job
-    it was given: it said "chrome ends here". But a hairline is the loudest way
-    to say that, and the reference this app is compared against says it with no
-    line at all — the header and the content share a ground, and the transcript
-    FADES as it passes under the header (see `.app-header-fade`). The boundary
-    is still there; it is carried by the fade instead of by a stroke.
-  */
-  border-bottom: 1px solid transparent;
-  /*
-    CHROME COLOUR, NOT CONTENT COLOUR.
-
-    This was `--surface0`, which is also the workspace background -- so the
-    view header wore the exact tone of the content beneath it and was told
-    apart from it only by the hairline, while sitting under a titlebar in
-    `--surface-sidebar` that it differs from by 6/255. The header is chrome; it
-    was painted as content.
-
-    On `--surface-sidebar` the titlebar, the sidebar and every view header
-    become ONE continuous chrome region, with no internal seams at all, and the
-    single border below is the one boundary that matters: chrome against
-    content. That is also what makes dropping the titlebar's own border read as
-    intentional rather than as a missing line.
-  */
-  background: var(--surface-sidebar);
+  border-bottom: 1px solid var(--border-chrome);
+  background: var(--background);
   user-select: none;
   -webkit-user-select: none;
 }
 
-/*
-  Content fades out as it scrolls up under the header.
-
-  A band below the header, from the header's own ground to transparent, laid
-  over the top of whatever sits beneath. Text passing under it dissolves into
-  the header instead of being cut by a line — which is what makes the header
-  read as part of the page rather than a bar bolted on top of it.
-
-  `::after` on the header rather than a mask on the scroller: the transcript's
-  scroll container is owned by a virtualised list, and masking it would also
-  fade the first message when the view is scrolled to the very top. This only
-  paints; `pointer-events: none` keeps everything beneath it clickable.
-*/
-.app-header-fade::after {
-  content: '';
-  position: absolute;
-  inset-inline: 0;
-  top: 100%;
-  height: 1.25rem;
-  pointer-events: none;
-  background: linear-gradient(to bottom, var(--surface-sidebar), transparent);
+[data-app-sidebar] .app-header {
+  background: var(--surface-sidebar);
+  border-color: transparent;
 }
 
 :root[data-desktop] .app-header {
@@ -999,7 +950,7 @@ html {
  * in precisely the way this fixes the sidebar.
  */
 [data-app-sidebar] {
-  --surface2: var(--card);
+  --surface2: color-mix(in oklab, var(--background) 60%, var(--muted));
   --surface3: color-mix(in oklab, var(--muted) 92%, var(--foreground) 8%);
   --surface1: var(--muted);
 }
@@ -1116,7 +1067,7 @@ html {
  * renders inside them.
  *
  * THE POINT IS THAT THE BLOCK ELEMENTS STOP RESTATING IT. `p`, `ul` and `ol`
- * each carried `text-[13.5px] sm:text-sm`, the blockquote `text-[13px]`, the
+ * each carried `text-[14px] sm:text-sm`, the blockquote `text-[13px]`, the
  * tables `text-xs`, and the four headings 18/16/14.5/13.5 — eight absolute
  * sizes with no arithmetic between them, so the body could not be changed
  * without re-deciding all eight. They are `em` here: the ONLY absolute size in

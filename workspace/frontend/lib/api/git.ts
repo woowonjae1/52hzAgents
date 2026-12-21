@@ -50,11 +50,11 @@ export class GitApi extends BaseWorkspaceApi {
     channelId: string,
     filePath?: string,
     turnId?: string
-  ): Promise<{ status: string; diff: string; path?: string; file?: string; base?: string; turn_id?: string }> {
+  ): Promise<{ status: string; diff: string; path?: string; file?: string; base?: string; turn_id?: string; snapshot?: boolean }> {
     const params = new URLSearchParams({ network: this.requireWorkspace(), channel: channelId });
     if (filePath) params.set('path', filePath);
     if (turnId) params.set('turn_id', turnId);
-    return this.request<{ status: string; diff: string; path?: string; file?: string; base?: string; turn_id?: string }>(
+    return this.request<{ status: string; diff: string; path?: string; file?: string; base?: string; turn_id?: string; snapshot?: boolean }>(
       `/v1/git/diff?${params}`
     );
   }

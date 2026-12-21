@@ -5,7 +5,7 @@ import { Slot as SlotPrimitive } from 'radix-ui';
 import { cn } from '@/lib/utils';
 
 const buttonVariants = cva(
-  'group whitespace-nowrap focus-visible:outline-hidden inline-flex items-center justify-center has-data-[arrow=true]:justify-between whitespace-nowrap text-sm font-medium ring-offset-background transition-all disabled:pointer-events-none disabled:opacity-60 [&_svg]:shrink-0 cursor-pointer active:scale-[0.98]',
+  'group whitespace-nowrap focus-visible:outline-hidden inline-flex items-center justify-center has-data-[arrow=true]:justify-between whitespace-nowrap text-sm font-medium ring-offset-background transition-colors disabled:pointer-events-none disabled:opacity-45 [&_svg]:shrink-0 cursor-pointer',
   {
     variants: {
       variant: {
@@ -15,13 +15,13 @@ const buttonVariants = cva(
         destructive:
           'bg-destructive text-destructive-foreground hover:bg-destructive/90 data-[state=open]:bg-destructive/90',
         secondary:
-          'bg-secondary text-secondary-foreground hover:bg-secondary/90 data-[state=open]:bg-secondary/90',
+          'bg-muted text-secondary-foreground hover:bg-surface3 data-[state=open]:bg-surface3',
         outline:
-          'bg-background text-foreground border border-border hover:bg-surface2 hover:text-foreground data-[state=open]:bg-surface2',
+          'bg-background text-foreground border border-border hover:bg-muted hover:text-foreground data-[state=open]:bg-muted',
         dashed:
-          'text-foreground border border-border border-dashed bg-background hover:bg-surface2 hover:text-foreground data-[state=open]:text-foreground',
+          'text-foreground border border-border border-dashed bg-background hover:bg-muted hover:text-foreground data-[state=open]:text-foreground',
         ghost:
-          'text-foreground-muted hover:text-foreground hover:bg-surface2 data-[state=open]:bg-surface2 data-[state=open]:text-foreground',
+          'text-foreground-muted hover:text-foreground hover:bg-muted data-[state=open]:bg-muted data-[state=open]:text-foreground',
         dim: 'text-muted-foreground hover:text-foreground data-[state=open]:text-foreground',
         foreground: '',
         inverse: '',
@@ -54,8 +54,8 @@ const buttonVariants = cva(
       },
       mode: {
         default:
-          'focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
-        icon: 'focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 shrink-0',
+          'focus-visible:ring-2 focus-visible:ring-ring/45 focus-visible:ring-offset-1',
+        icon: 'focus-visible:ring-2 focus-visible:ring-ring/45 focus-visible:ring-offset-1 shrink-0',
         link: 'text-primary h-auto p-0 bg-transparent rounded-none hover:bg-transparent data-[state=open]:bg-transparent',
         input: `
             justify-start font-normal hover:bg-background [&_svg]:transition-colors [&_svg]:hover:text-foreground data-[state=open]:bg-background 

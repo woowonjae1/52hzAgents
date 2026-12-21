@@ -4,12 +4,12 @@ import { cn } from '@/lib/utils';
 import { ChatMessage } from './chat-message';
 import { IntermediateSteps } from './intermediate-steps';
 import { ThinkingMessage } from './thinking-message';
-import { isThinkingText } from './message-kinds';
+import { executionKind, isExecutionStep, isThinkingText } from './message-kinds';
 import { isApprovalExpired } from './approval-expiry';
 import { WorkingIndicator } from './working-indicator';
 import { AgentAvatar } from '@/components/agents/agent-avatar';
 import { Button } from '@/components/ui/button';
-import { ArrowDown } from 'lucide-react';
+import { ArrowDown, CornerUpLeft } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { flushSync } from 'react-dom';
@@ -96,7 +96,7 @@ interface ChatMessagesProps {
   /** Current session working directory for resolving local path links */
   workingDir?: string;
   onRegenerate?: (message: WorkspaceMessage) => void;
-  onQuoteReply?: (message: WorkspaceMessage) => void;
+  onQuoteReply?: (message: WorkspaceMessage, recipient?: string) => void;
   onReusePrompt?: (message: WorkspaceMessage) => void;
 }
 
@@ -106,6 +106,7 @@ export function ChatMessages({ messages, agents, showAllSteps, className, scroll
   const containerRef = useRef<HTMLDivElement>(null);
   const [showScrollBtn, setShowScrollBtn] = useState(false);
   const [unseenCount, setUnseenCount] = useState(0);
+  const [returnPosition, setReturnPosition] = useState<{ sessionId: string | null; offset: number } | null>(null);
 
   const prevLengthRef = useRef(0);
   // Track first/last message identity to distinguish prepend (older history
@@ -133,34 +134,29 @@ export function ChatMessages({ messages, agents, showAllSteps, className, scroll
 
   // Filter: skip empty status messages; when toggle is off, only show status messages after the last chat message
   const filteredMessages = useMemo(() => {
-    const isStep = (msg: WorkspaceMessage) => msg.messageType === 'status' || msg.messageType === 'thinking' || msg.messageType === 'todos';
-
-    /*
-     * Drop a `thinking` message that is really the answer, streamed early.
-     *
-     * NINE OF THE ELEVEN ADAPTERS DO THIS ON PURPOSE. `amp`, `claude`, `cline`,
-     * `codex`, `copilot`, `cursor`, `gemini`, `opencode` and `pi` all push each
-     * chunk of the model's REPLY through `sendThinking` while it generates, keep
-     * a copy, and then post the assembled text again as the real message —
-     * `codex` even comments "Stream as thinking (like Claude adapter)". So the
-     * same answer arrives twice: once live inside a "Thought" disclosure, once
-     * as the reply underneath. This filter is the only thing standing between
-     * the reader and that duplication on every one of those agents.
-     *
-     * It cannot be done by sequence alone. Genuine chain-of-thought arrives
-     * through the SAME `messageType: 'thinking'` — `cline` and `copilot` each
-     * have one branch doing it correctly (`reasoning`) and one doing it wrongly
-     * (`text`), a few lines apart — so position in the stream does not
-     * distinguish the two. Only the content does.
-     */
+    // Decisions already displayed on their originating card do not need a
+    // second transcript row. Retain the reply when the card is outside history.
+    const decisions = new Set<string>();
+    const approvals = new Set<string>();
+    for (const { metadata, messageId } of realMessages) {
+      if (metadata.questions || metadata.decision_questions) decisions.add(messageId);
+      if (metadata.tool_approval_request) approvals.add(metadata.tool_approval_request.approval_id);
+    }
     const deduped = realMessages.filter((msg, i) => {
+      const response = msg.metadata.decision_response;
+      if (response?.source_message_id && decisions.has(response.source_message_id)) return false;
+      const approval = msg.metadata.tool_approval_response;
+      if (approval && approvals.has(approval.approval_id)) return false;
+      if (msg.senderType === 'system' && msg.metadata.queue_notice && msg.metadata.task_id) return false;
+      if (msg.metadata.queued_wake && msg.metadata.task_id) return false;
       if (!isThinkingText(msg)) return true;
       const flagged = msg.metadata?.reply_preview === true;
       // Look ahead for a chat message from the same agent
       for (let j = i + 1; j < realMessages.length; j++) {
         const next = realMessages[j];
-        if (next.senderName !== msg.senderName) continue;
-        if (next.messageType === 'status' || next.messageType === 'thinking') continue;
+        if (next.senderType === 'human' && !next.metadata.tool_approval_response) break;
+        if (next.senderName !== msg.senderName || isExecutionStep(next)) continue;
+        if (executionKind(next) !== 'message') break;
         /*
          * The reply has landed. A flagged preview goes without asking any
          * questions — the adapter said what it was, so there is nothing to
@@ -177,42 +173,18 @@ export function ChatMessages({ messages, agents, showAllSteps, className, scroll
       return true;
     });
 
-    const nonEmpty = deduped.filter((msg) => !isStep(msg) || msg.content.trim());
-    if (showAllSteps) return nonEmpty;
-
-    let lastChatIndex = -1;
-    for (let i = nonEmpty.length - 1; i >= 0; i--) {
-      if (!isStep(nonEmpty[i])) {
-        lastChatIndex = i;
-        break;
-      }
+    // Only the latest activity for each agent can supply a live status.
+    const seen = new Set<string>();
+    const visible: WorkspaceMessage[] = [];
+    for (let i = deduped.length - 1; i >= 0; i--) {
+      const msg = deduped[i];
+      const kind = executionKind(msg);
+      if (kind === 'status' && (!msg.content.trim() || (!showAllSteps && seen.has(msg.senderName)))) continue;
+      if (isThinkingText(msg) && !msg.content.trim()) continue;
+      seen.add(msg.senderName);
+      visible.push(msg);
     }
-
-    // Check if the very last message is a step (agent still working)
-    const lastIsStep = nonEmpty.length > 0 && isStep(nonEmpty[nonEmpty.length - 1]);
-
-    // Keep: all non-step messages, all thinking messages (they persist),
-    // and trailing status only if agent is still actively working
-    const trailing = nonEmpty.filter((msg, index) => {
-      if (!isStep(msg)) return true;
-      // Always keep thinking and todos — they provide reasoning context
-      if (msg.messageType === 'thinking' || msg.messageType === 'todos') return true;
-      // Only keep trailing status if agent is still working
-      // (last message is a step, meaning no chat response yet)
-      return lastIsStep && index > lastChatIndex;
-    });
-    // Find the last status-only message and keep only that one
-    let lastStatusIndex = -1;
-    for (let i = trailing.length - 1; i >= 0; i--) {
-      if (trailing[i].messageType === 'status') {
-        lastStatusIndex = i;
-        break;
-      }
-    }
-    return trailing.filter((msg, index) => {
-      if (msg.messageType !== 'status') return true;
-      return index === lastStatusIndex;
-    });
+    return visible.reverse();
   }, [realMessages, showAllSteps]);
 
   const { activeSessionIds } = useWorkspace();
@@ -665,12 +637,14 @@ export function ChatMessages({ messages, agents, showAllSteps, className, scroll
         );
       }
       if (index < 0) return;
+      const offset = containerRef.current?.scrollTop ?? 0;
+      setReturnPosition((previous) => previous?.sessionId === currentSessionId ? previous : { sessionId: currentSessionId, offset });
       userScrolledUpRef.current = true; // a deliberate jump is not "tailing"
       virtualizer.scrollToIndex(index, { align: 'center' });
     };
     window.addEventListener(TRANSCRIPT_REVEAL_EVENT, onReveal);
     return () => window.removeEventListener(TRANSCRIPT_REVEAL_EVENT, onReveal);
-  }, [groups, virtualizer, hasOlder, loadOlder]);
+  }, [groups, virtualizer, hasOlder, loadOlder, currentSessionId]);
 
   /*
     Which tick is lit. Derived during render from the rows the virtualizer has
@@ -698,7 +672,7 @@ export function ChatMessages({ messages, agents, showAllSteps, className, scroll
   return (
     <div className="relative flex-1 min-h-0">
       <PreviewRail
-        items={railItems.length > 1 ? railItems : []}
+        items={railItems.length > 8 ? railItems : []}
         label="Transcript navigation"
         activeId={activeRailId}
         onItemSelect={handleRailSelect}
@@ -710,7 +684,7 @@ export function ChatMessages({ messages, agents, showAllSteps, className, scroll
         previewClassName="mr-1 w-64 max-w-full [&_[data-slot=preview-rail-card]]:h-20 [&_[data-slot=preview-rail-card]]:overflow-hidden [&_[data-slot=preview-rail-card]]:p-3 [&_[data-slot=preview-rail-title]]:line-clamp-1 [&_[data-slot=preview-rail-title]]:text-xs [&_[data-slot=preview-rail-title]]:leading-4 [&_[data-slot=preview-rail-description]]:line-clamp-2 [&_[data-slot=preview-rail-description]]:text-xs [&_[data-slot=preview-rail-description]]:leading-4"
         railClassName={cn(
           'absolute inset-y-3 left-1 w-7 content-center py-1 [&_[data-slot=preview-rail-item]]:w-7 [&_[data-slot=preview-rail-item]]:justify-start [&_[data-slot=preview-rail-tick]]:h-px [&_[data-slot=preview-rail-tick]]:w-4 [&_[data-slot=preview-rail-tick]]:origin-left',
-          railItems.length > 1 ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'
+          railItems.length > 8 ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'
         )}
       >
       <div
@@ -933,7 +907,7 @@ export function ChatMessages({ messages, agents, showAllSteps, className, scroll
                   <IntermediateSteps
                     steps={group.messages}
                     agents={agents}
-                    isActive={!group.settled && index === groups.length - 1}
+                    isActive={!group.settled}
                   />
                 )}
               </div>
@@ -943,7 +917,18 @@ export function ChatMessages({ messages, agents, showAllSteps, className, scroll
       </div>
       </PreviewRail>
 
-      {showScrollBtn && (
+      {returnPosition && returnPosition.sessionId === currentSessionId ? (
+        <div className="absolute bottom-4 left-1/2 z-20 -translate-x-1/2">
+          <Button type="button" size="sm" variant="outline" className="shadow-(--elevation-2)"
+            onClick={() => {
+              userScrolledUpRef.current = true;
+              virtualizer.scrollToOffset(returnPosition.offset);
+              setReturnPosition(null);
+            }}>
+            <CornerUpLeft className="size-3.5" /> Previous position
+          </Button>
+        </div>
+      ) : showScrollBtn && (
         <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20">
           <Button
             variant="secondary"

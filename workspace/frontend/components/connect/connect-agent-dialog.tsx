@@ -1,11 +1,11 @@
 'use client';
 
 import { useRef, useState, type FormEvent } from 'react';
-import { ChevronRight, CircleCheck, Copy, Loader2 } from 'lucide-react';
+import { ChevronRight, CircleCheck, Copy, Loader2, Search } from 'lucide-react';
 import { AgentAvatar } from '@/components/agents/agent-avatar';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
+import { Input, InputWrapper } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -56,7 +56,7 @@ export function ConnectAgentDialog() {
 
   return (
     <Dialog open={agentConnectOpen} onOpenChange={setAgentConnectOpen}>
-      <DialogContent className="max-h-[85dvh] max-w-xl gap-3 overflow-y-auto">
+      <DialogContent className="max-h-[85dvh] max-w-lg gap-4 overflow-y-auto rounded-xl p-5">
         <DialogHeader className="mb-1">
           <DialogTitle>Connect an agent</DialogTitle>
           <DialogDescription className="sr-only">Choose how the agent will connect to this workspace.</DialogDescription>
@@ -94,6 +94,7 @@ function runtimeType(type = '') {
 function LocalAgentConnect({ runtimes, starting, launch }: { runtimes: AgentCatalogEntry[]; starting: string | null; launch: LocalLaunch }) {
   const { agents } = useWorkspace();
   const { setAgentConnectOpen, setSelectedAgentName, setViewMode } = useLayout();
+  const [search, setSearch] = useState('');
   const [acpOpen, setAcpOpen] = useState(false);
   const [command, setCommand] = useState('');
   const [permission, setPermission] = useState<AcpPermissionMode>('ask');
@@ -120,15 +121,32 @@ function LocalAgentConnect({ runtimes, starting, launch }: { runtimes: AgentCata
     if (command.trim() && acpStatus === 'offline') void launch(acpName, 'acp', acpAgentEnv(command, permission));
   };
 
+  const query = search.trim().toLowerCase();
+  const matchingRuntimes = runtimes.filter(({ name, label }) =>
+    name.toLowerCase().includes(query) || label.toLowerCase().includes(query)
+  );
+
   return (
-    <div className="space-y-3">
-      <ul aria-label="Local runtimes" className="divide-y divide-border">
-        {runtimes.map((runtime) => {
+    <div className="space-y-2.5">
+      <InputWrapper variant="md" className="gap-2 shadow-none">
+        <Search aria-hidden className="size-4 text-muted-foreground" />
+        <Input
+          aria-label="Search runtimes"
+          placeholder="Search runtimes…"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+        />
+      </InputWrapper>
+      {matchingRuntimes.length === 0 && (
+        <p role="status" className="px-1 py-3 text-[13px] text-muted-foreground">No matching runtimes.</p>
+      )}
+      <ul aria-label="Local runtimes" className="max-h-[min(26rem,45dvh)] divide-y divide-border overflow-y-auto overscroll-contain">
+        {matchingRuntimes.map((runtime) => {
           const matching = registeredAgents(runtime.name);
           const status = statusFor(matching);
           const launching = starting === runtime.name || status === 'launching';
           return (
-            <li key={runtime.name} className="flex min-h-11 items-center gap-3 px-1 py-1.5">
+            <li key={runtime.name} className="flex min-h-11 items-center gap-2.5 px-1 py-1.5">
               <AgentAvatar name={runtime.name} agentType={runtime.name} size={24} />
               <span className="min-w-0 flex-1 truncate text-sm font-medium">{runtime.label}</span>
               {runtime.name === 'acp' ? (
@@ -163,7 +181,7 @@ function LocalAgentConnect({ runtimes, starting, launch }: { runtimes: AgentCata
         })}
       </ul>
       {acpOpen && (
-        <form className="space-y-3 rounded-md border border-border p-3" onSubmit={connectAcp}>
+        <form className="space-y-3 rounded-md border border-border bg-surface2 p-3" onSubmit={connectAcp}>
           <AcpSetupFields command={command} onCommandChange={setCommand} permissionMode={permission} onPermissionModeChange={setPermission} />
           <Button type="submit" size="sm" disabled={!command.trim() || starting !== null || acpStatus !== 'offline'}>
             {starting === acpName || acpStatus === 'launching' ? 'Starting…' : acpStatus === 'online' ? 'Connected' : 'Connect ACP agent'}
@@ -238,7 +256,7 @@ function TerminalAgentConnect({ runtimes }: { runtimes: AgentCatalogEntry[] }) {
           </SelectContent>
         </Select>
       </div>
-      <details className="group rounded-md border border-border px-3 py-2">
+      <details className="group rounded-lg bg-muted px-3 py-3">
         <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-xs font-medium [&::-webkit-details-marker]:hidden">
           Connection address
           <ChevronRight className="size-3.5 text-muted-foreground transition-transform group-open:rotate-90" aria-hidden="true" />

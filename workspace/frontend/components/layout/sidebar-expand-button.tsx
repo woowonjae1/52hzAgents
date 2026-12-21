@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { headerIconButtonClass } from '@/components/headers/header-chip';
 import { Hint } from '@/components/ui/hint';
 import { PanelLeft } from 'lucide-react';
 import { useLayout } from './layout-context';
@@ -28,7 +29,7 @@ export function SidebarExpandButton({ className }: SidebarExpandButtonProps) {
         aria-label="Expand sidebar"
         data-no-drag
         className={cn(
-          'size-7 flex items-center justify-center rounded-lg hover:bg-surface2 text-muted-foreground hover:text-foreground transition-colors shrink-0 cursor-pointer',
+          headerIconButtonClass,
           className
         )}
       >

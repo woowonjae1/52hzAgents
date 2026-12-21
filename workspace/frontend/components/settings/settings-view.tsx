@@ -36,7 +36,7 @@ export function SettingsView() {
 
   const handleBack = useCallback(() => {
     if (canGoBack) goBack();
-    else setViewMode('home');
+    else setViewMode('threads');
   }, [canGoBack, goBack, setViewMode]);
 
   useEffect(() => {
@@ -66,7 +66,7 @@ export function SettingsView() {
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col @lg:flex-row">
-        <nav aria-label="Settings sections" className="flex shrink-0 gap-1 border-b border-border px-3 py-2 @lg:w-40 @lg:flex-col @lg:border-e @lg:border-b-0 @lg:p-3">
+        <nav aria-label="Settings sections" className="flex shrink-0 gap-1 overflow-x-auto border-b border-border bg-surface-sidebar px-3 py-2 @lg:w-48 @lg:flex-col @lg:border-e @lg:border-b-0 @lg:p-3">
           {sections.map(({ id, label, icon: Icon }) => (
             <Button
               key={id}
@@ -78,7 +78,7 @@ export function SettingsView() {
               onClick={() => setSection(id)}
               className={cn(
                 'justify-start gap-2 @lg:w-full',
-                id === currentSection.id && 'bg-selection text-selection-foreground hover:bg-selection hover:text-selection-foreground',
+                id === currentSection.id && 'bg-surface-sidebar-active text-foreground hover:bg-surface-sidebar-active hover:text-foreground',
               )}
             >
               <Icon className="size-3.5" aria-hidden="true" />
@@ -88,7 +88,7 @@ export function SettingsView() {
         </nav>
 
         <div className="min-h-0 min-w-0 flex-1 overflow-y-auto" id="settings-content">
-          <section aria-labelledby="settings-section" className="max-w-3xl px-4 pb-10 pt-6 @lg:px-8 @xl:pt-8">
+          <section aria-labelledby="settings-section" className="mx-auto max-w-3xl px-5 pb-10 pt-7 @lg:px-10 @xl:pt-10">
             <h2 id="settings-section" className="mb-3 text-xl font-semibold tracking-tight">{currentSection.label}</h2>
             <div hidden={currentSection.id !== 'workspace'}><WorkspaceSettings /></div>
             {currentSection.id === 'appearance' && <AppearanceSettings />}
@@ -107,7 +107,7 @@ function SettingRow({ label, htmlFor, description, children }: {
   children: ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2.5 border-b border-border py-4">
+    <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2.5 border-b border-border py-3.5">
       <div className="min-w-0 flex-1 basis-40">
         {htmlFor ? <label htmlFor={htmlFor} className="text-sm font-medium">{label}</label> : <p className="text-sm font-medium">{label}</p>}
         {description && <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{description}</p>}

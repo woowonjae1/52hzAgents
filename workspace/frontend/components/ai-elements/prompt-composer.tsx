@@ -1,6 +1,6 @@
 'use client';
 
-import { PRODUCT_NAME } from '@/lib/branding';
+import { parseAssignments, type AssignmentPlan } from '@/lib/assignments';
 
 import { Hint } from '@/components/ui/hint';
 import * as React from 'react';
@@ -14,7 +14,6 @@ import {
   AtSign,
   Waypoints,
   ChevronDown,
-  ChevronRight,
   FileEdit,
   Info,
   Plus,
@@ -37,7 +36,6 @@ import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import { cn } from '@/lib/utils';
 import { isComposing } from '@/lib/ime';
 import type { WorkspaceAgent, WorkspaceSession } from '@/lib/types';
-import { DEFAULT_AGENT_CATALOG, catalogAsOfflineAgents } from '@/lib/agent-catalog';
 import { AgentAvatar } from '@/components/agents/agent-avatar';
 import { AgentModelSwitcher } from '@/components/chat/agent-model-switcher';
 import {
@@ -45,7 +43,6 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
@@ -133,7 +130,7 @@ export function extractMentionSegments(
 }
 
 export interface PromptComposerProps {
-  onSend: (content: string, mentions: string[], files: PendingFile[], segments?: MentionSegment[]) => void;
+  onSend: (content: string, mentions: string[], files: PendingFile[], assignments?: AssignmentPlan) => void;
   disabled?: boolean;
   disabledReason?: string;
   /**
@@ -186,16 +183,10 @@ export function PromptComposer({
   onStop,
   headerBar,
 }: PromptComposerProps) {
+  const [assigning, setAssigning] = React.useState(false);
   const [message, setMessage] = React.useState(draft ?? '');
   const [showMentions, setShowMentions] = React.useState(false);
 
-  // Sync draft prop changes into local message state without requiring full ChatView re-renders
-  React.useEffect(() => {
-    if (draft !== undefined) {
-      setMessage(draft);
-      requestAnimationFrame(() => resizeTextarea());
-    }
-  }, [draft]);
   const [mentionFilter, setMentionFilter] = React.useState('');
   const [mentionIndex, setMentionIndex] = React.useState(0);
   const [pendingFiles, setPendingFiles] = React.useState<PendingFile[]>([]);
@@ -213,7 +204,7 @@ export function PromptComposer({
     agents[0]?.agentName ||
     'claude';
 
-  const { moveSessionToFolder } = useWorkspace();
+  const { moveSessionToFolder, workspaceId } = useWorkspace();
   const currentFolder = workingDir || session?.workingDir || null;
   const [folderOpen, setFolderOpen] = React.useState(false);
   const [folderPath, setFolderPath] = React.useState('');
@@ -280,7 +271,7 @@ export function PromptComposer({
    */
   const historyRef = React.useRef<string[]>([]);
   const [historyIndex, setHistoryIndex] = React.useState(-1);
-  const sessionKey = session?.sessionId ?? null;
+  const sessionKey = session?.sessionId ? JSON.stringify([workspaceId, session.sessionId]) : null;
   React.useEffect(() => {
     // Clear pending files when switching threads to prevent cross-thread attachment leaks
     setPendingFiles([]);
@@ -481,17 +472,7 @@ export function PromptComposer({
       isOnline: a.status === 'online',
     }));
 
-    const configuredNames = new Set(agents.map((a) => a.agentName.toLowerCase()));
-    const unconfigured: { type: 'agent'; name: string; agent: WorkspaceAgent; isOnline: boolean }[] = catalogAsOfflineAgents(DEFAULT_AGENT_CATALOG)
-      .filter((a) => !configuredNames.has(a.agentName.toLowerCase()))
-      .map((a) => ({
-        type: 'agent',
-        name: a.agentName,
-        agent: a,
-        isOnline: false,
-      }));
-
-    const agentList = [...liveAgents, ...unconfigured];
+    const agentList = liveAgents;
     agentList.sort((a, b) => {
       // 1. Online agents first
       if (a.isOnline !== b.isOnline) {
@@ -559,10 +540,12 @@ export function PromptComposer({
         prefix = prefix.slice(0, -1);
       }
 
+      if (textToInsert === '@' && prefix && !/\s$/.test(prefix)) prefix += assigning ? '\n' : ' ';
       const updated = prefix + textToInsert + after;
       setMessage(updated);
       onDraftChange?.(updated);
-      setShowMentions(false);
+      setShowMentions(textToInsert === '@');
+      setMentionIndex(0);
       setMentionFilter('');
 
       requestAnimationFrame(() => {
@@ -574,7 +557,7 @@ export function PromptComposer({
         }
       });
     },
-    [message, onDraftChange, resizeTextarea],
+    [message, onDraftChange, resizeTextarea, assigning],
   );
 
   const handleInput = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
@@ -595,13 +578,11 @@ export function PromptComposer({
     setShowMentions(false);
   };
 
-  const activePipelineSegments = React.useMemo(() => {
-    return extractMentionSegments(message, agents);
-  }, [message, agents]);
-  // In a parallel thread the backend turns a multi-@mention message into a
-  // batch — every agent starts at once in its own lane — not a hand-off chain.
-  // The preview must not draw numbered steps and arrows for that.
-  const previewIsParallel = session?.orchestrationMode === 'parallel';
+  React.useEffect(() => setAssigning(false), [sessionKey]);
+  const { plan, error: assignmentError } = React.useMemo(
+    () => parseAssignments(message, agents), [message, agents]
+  );
+  const multiple = plan.items.length > 1;
 
   const review = useReviewOptional();
   const reviewCommentCount = review?.comments.length ?? 0;
@@ -632,13 +613,19 @@ export function PromptComposer({
       return;
     }
 
+    if (assigning && assignmentError) {
+      toast.info(assignmentError);
+      return;
+    }
     lastSendTimeRef.current = Date.now();
-    const segments = extractMentionSegments(trimmed, agents);
-    const mentionMatches = Array.from(trimmed.matchAll(/(?:^|[^\w@])@([a-zA-Z0-9_-]+)/g)).map((m) => m[1]);
-    const filteredMatches = mentionMatches.filter((m) => m.toLowerCase() !== 'knowledge');
-    const mentions = segments.length > 0 ? segments.map((s) => s.agent) : filteredMatches;
-
-    onSend(trimmed, mentions, pendingFiles, segments.length >= 2 ? segments : undefined);
+    const assignments = assigning ? {
+      ...plan,
+      context: [reviewMarkdown, plan.context].filter(Boolean).join('\n\n'),
+    } : undefined;
+    const mentions = assignments?.items.map((item) => item.agent) ??
+      extractMentionSegments(message, agents).map((segment) => segment.agent);
+    onSend(trimmed, mentions, pendingFiles, assignments);
+    setAssigning(false);
 
     if (!isSlashCommand && reviewCommentCount > 0) {
       review?.clearComments();
@@ -657,11 +644,6 @@ export function PromptComposer({
     setMessage('');
     setPendingFiles([]);
     onDraftChange?.('');
-    if (sessionKey) {
-      try {
-        localStorage.removeItem(`composer_draft_${sessionKey}`);
-      } catch {}
-    }
     setShowMentions(false);
     requestAnimationFrame(() => {
       resizeTextarea();
@@ -744,7 +726,7 @@ export function PromptComposer({
     }
   };
 
-  const canSend = (message.trim().length > 0 || pendingFiles.length > 0 || reviewCommentCount > 0) && !disabled && !sendBlockedReason;
+  const canSend = (message.trim().length > 0 || pendingFiles.length > 0 || reviewCommentCount > 0) && !disabled && !sendBlockedReason && !(assigning && assignmentError);
   const notice = disabled ? disabledReason : !suppressSendBlockedNotice ? sendBlockedReason : undefined;
   const showHint = isFocused && !message.trim() && pendingFiles.length === 0 && !isWorking;
 
@@ -886,74 +868,27 @@ export function PromptComposer({
           </div>
         )}
 
-        {/* Deterministic Multi-Agent Pipeline Live Preview */}
-        <AnimatePresence>
-          {activePipelineSegments.length >= 2 && (
-            <motion.div
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: 'auto', opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              className="overflow-hidden"
-            >
-              <div
-                className={cn(
-                  'flex gap-2 p-2 rounded-md bg-primary/8 border border-primary/25 text-2xs text-foreground',
-                  previewIsParallel ? 'flex-col items-start' : 'items-center',
-                )}
-              >
-                <div className="flex items-center gap-1 text-primary font-semibold shrink-0">
-                  <Waypoints className="size-3.5" />
-                  <span>{previewIsParallel ? 'Runs in parallel:' : 'Pipeline Preview:'}</span>
-                </div>
-                <div
-                  className={cn(
-                    'flex gap-1.5 min-w-0 py-0.5 flex-1',
-                    previewIsParallel ? 'flex-col items-start w-full' : 'items-center overflow-x-auto',
-                  )}
-                >
-                  {activePipelineSegments.map((seg, idx) => (
-                    <React.Fragment key={idx}>
-                      {idx > 0 && !previewIsParallel && (
-                        <ChevronRight
-                          className="size-3 shrink-0 text-foreground-extra-muted"
-                          aria-hidden
-                        />
-                      )}
-                      <Hint label={seg.instruction ? `@${seg.agent}: ${seg.instruction}` : `@${seg.agent}`}>
-                        <div
-                          className={cn(
-                            'inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-surface1 border border-primary/20 shrink-0 font-medium text-foreground',
-                            previewIsParallel ? 'max-w-full' : 'max-w-[220px]',
-                          )}
-                        >
-                          {!previewIsParallel && (
-                            <span className="size-3.5 rounded-full bg-primary text-primary-foreground text-3xs font-bold flex items-center justify-center shrink-0">
-                              {idx + 1}
-                            </span>
-                          )}
-                          <AgentAvatar name={seg.agent} size={13} />
-                          <span className="font-semibold truncate">@{seg.agent}</span>
-                          {seg.instruction && (
-                            <span
-                              className={cn(
-                                'text-3xs text-muted-foreground truncate',
-                                previewIsParallel ? 'min-w-0' : 'max-w-[100px]',
-                              )}
-                            >
-                              {seg.instruction}
-                            </span>
-                          )}
-                        </div>
-                      </Hint>
-                    </React.Fragment>
-                  ))}
-                </div>
+        {(assigning || multiple) && (
+          <div className="space-y-2 px-2 pb-1 text-xs" aria-label="Assignment preview" role="group">
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-muted-foreground" aria-live="polite">
+                {assigning ? assignmentError || 'Shared folders run in order. Separate folders can run together.'
+                  : `One message to @${extractMentionSegments(message, agents)[0]?.agent ?? plan.items[0].agent}`}
+              </span>
+              <button type="button" className="shrink-0 font-medium text-primary hover:underline" onClick={() => setAssigning(!assigning)}>
+                {assigning ? 'Send as one' : 'Split by agent'}
+              </button>
+            </div>
+            {assigning && plan.items.map(({ agent, instruction }, index) => (
+              <div key={index} className="flex min-w-0 items-center gap-2">
+                <AgentAvatar name={agent} size={16} />
+                <span className="font-medium">@{agent}</span>
+                <span className="truncate text-muted-foreground" title={instruction}>{instruction}</span>
               </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+            ))}
+          </div>
+        )}
 
-        {/* Top Header Bar (cdesktop SessionChatBox headerLeft + headerRight) */}
         {headerBar}
 
         <PromptInputGroup aria-label="Message composer" className={cn(reviewCommentCount > 0 && 'border-ring bg-muted/50')}>
@@ -1024,7 +959,7 @@ export function PromptComposer({
                 ? (disabledReason || 'Connect an agent to start chatting…')
                 : reviewCommentCount > 0
                   ? 'Add an optional summary or press Enter to send review comments…'
-                  : `Message ${PRODUCT_NAME}… (@ for agents)`
+                  : assigning ? '@agent task, one per line…' : 'Describe a task or @mention an agent…'
             }
             disabled={disabled}
             rows={1}
@@ -1034,11 +969,29 @@ export function PromptComposer({
             <div
               className="scrollbar-hide flex min-w-0 shrink items-center gap-1 overflow-x-auto"
             >
-              <AgentModelSwitcher
+              <Hint label="Mention an agent">
+                <Button type="button" variant="ghost" mode="icon" size="sm" className="size-7" aria-label="Mention an agent"
+                  onClick={() => {
+                    textareaRef.current?.focus();
+                    insertTextAtCursor('@');
+                  }}>
+                  <AtSign className="size-4" />
+                </Button>
+              </Hint>
+              {onlineAgents.length > 1 && !multiple && !assigning && (
+                <Button type="button" variant="ghost" size="sm" className="h-7 gap-1.5 px-2 text-xs"
+                  onClick={() => {
+                    setAssigning(true);
+                    textareaRef.current?.focus();
+                  }}>
+                  <Waypoints className="size-3.5" /> Assign
+                </Button>
+              )}
+              {onlineAgents.length > 0 && <AgentModelSwitcher
                 agentName={masterAgentName}
                 participants={session?.participants}
                 sessionId={session?.sessionId}
-              />
+              />}
 
               <Hint label="Attach file or image">
                 <Button
@@ -1167,19 +1120,6 @@ export function PromptComposer({
                     </DropdownMenuSub>
                   )}
 
-                  <DropdownMenuSeparator />
-
-                  {/* Mention Agent */}
-                  <DropdownMenuItem
-                    onClick={() => {
-                      textareaRef.current?.focus();
-                      insertTextAtCursor('@');
-                    }}
-                    className="cursor-pointer gap-2.5 py-1.5 text-xs font-medium"
-                  >
-                    <AtSign className="size-4 text-muted-foreground shrink-0" />
-                    <span>Mention Agent (@)</span>
-                  </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
               <input

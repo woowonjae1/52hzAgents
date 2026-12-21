@@ -228,8 +228,7 @@ interface WorkspaceContextValue {
   moveSessionToFolder: (sessionId: string, workingDir: string | null) => Promise<boolean>;
   addParticipant: (sessionId: string, agentName: string) => Promise<void>;
   removeParticipant: (sessionId: string, agentName: string) => Promise<void>;
-  setSessionMaster: (sessionId: string, agentName: string) => Promise<void>;
-  setSessionOrchestration: (sessionId: string, updates: { mode?: string; instruction?: string | null; verificationCmd?: string | null }) => Promise<void>;
+  setSessionOrchestration: (sessionId: string, updates: { mode?: string; leader?: string; instruction?: string | null; verificationCmd?: string | null }) => Promise<boolean>;
   renameWorkspace: (name: string) => Promise<void>;
   refreshWorkspace: () => Promise<void>;
   refreshAgents: () => Promise<void>;
@@ -1175,7 +1174,7 @@ export function WorkspaceProvider({
         //     a DM, AND we did not just switch workspaces.
         //   • pick set — when we must (re)select, mirror sidebar activeSessions:
         //     status==='active', non-routine, newest by lastEventAt||createdAt.
-        const switchedWorkspace = prevSelectedWorkspaceRef.current !== workspaceId;
+        const switchedWorkspace = prevSelectedWorkspaceRef.current !== null && prevSelectedWorkspaceRef.current !== workspaceId;
         prevSelectedWorkspaceRef.current = workspaceId;
         const cur = currentSessionIdRef.current;
         const keepCurrent =
@@ -1183,7 +1182,7 @@ export function WorkspaceProvider({
           cur != null &&
           // A draft is never in the server list; without this the next
           // refresh would pull the user out of the chat they are typing in.
-          (channelSessions.some((s) => s.sessionId === cur) || cur.startsWith('dm:') || isDraftSessionId(cur));
+          (channelSessions.some((s) => s.sessionId === cur && s.status === 'active') || cur.startsWith('dm:') || isDraftSessionId(cur));
         if (!keepCurrent) {
           const toMs = (s: WorkspaceSession) =>
             s.lastEventAt || (s.createdAt ? new Date(s.createdAt).getTime() : 0);
@@ -1594,79 +1593,35 @@ export function WorkspaceProvider({
     }
   }, []);
 
-  const setSessionMaster = useCallback(async (sessionId: string, agentName: string) => {
-    if (isDraftSessionId(sessionId)) {
-      setDraftSession((d) => (d && d.sessionId === sessionId ? { ...d, master: agentName } : d));
-      return;
-    }
-    // Optimistic: update the thread's leader locally, roll back on failure.
-    let previous: string | null = null;
-    setSessions((prev) =>
-      prev.map((s) => {
-        if (s.sessionId !== sessionId) return s;
-        previous = s.master ?? null;
-        return { ...s, master: agentName };
-      })
-    );
-    try {
-      await workspaceApi.updateChannel(sessionId, { masterAgent: agentName });
-    } catch {
-      setSessions((prev) =>
-        prev.map((s) => (s.sessionId === sessionId ? { ...s, master: previous } : s))
-      );
-    }
-  }, []);
-
   const setSessionOrchestration = useCallback(async (
     sessionId: string,
-    updates: { mode?: string; instruction?: string | null; verificationCmd?: string | null },
-  ) => {
+    updates: { mode?: string; leader?: string; instruction?: string | null; verificationCmd?: string | null },
+  ): Promise<boolean> => {
+    const apply = (session: WorkspaceSession): WorkspaceSession => ({
+      ...session,
+      ...(updates.mode !== undefined && { orchestrationMode: updates.mode }),
+      ...(updates.leader !== undefined && { master: updates.leader || null }),
+      ...(updates.instruction !== undefined && { orchestrationInstruction: updates.instruction }),
+      ...(updates.verificationCmd !== undefined && { verificationCmd: updates.verificationCmd }),
+    });
+
     if (isDraftSessionId(sessionId)) {
-      setDraftSession((d) =>
-        d && d.sessionId === sessionId
-          ? {
-              ...d,
-              orchestrationMode: updates.mode ?? d.orchestrationMode,
-              orchestrationInstruction: updates.instruction !== undefined ? updates.instruction : d.orchestrationInstruction,
-              verificationCmd: updates.verificationCmd !== undefined ? updates.verificationCmd : d.verificationCmd,
-            }
-          : d
-      );
-      return;
+      setDraftSession((draft) => draft?.sessionId === sessionId ? apply(draft) : draft);
+      return true;
     }
-    // Optimistic: apply the mode/instruction/verificationCmd locally, roll back on failure.
-    // Snapshot the pre-update session inside the state updater so we read
-    // fresh state (this callback is memoized with no deps). Held on an
-    // object property so the rollback branch narrows cleanly.
-    const rollback: { prev: WorkspaceSession | null } = { prev: null };
-    setSessions((prev) =>
-      prev.map((s) => {
-        if (s.sessionId !== sessionId) return s;
-        rollback.prev = s;
-        return {
-          ...s,
-          orchestrationMode: updates.mode ?? s.orchestrationMode,
-          orchestrationInstruction:
-            updates.instruction !== undefined ? updates.instruction : s.orchestrationInstruction,
-          verificationCmd:
-            updates.verificationCmd !== undefined ? updates.verificationCmd : s.verificationCmd,
-        };
-      })
-    );
+
     try {
       await workspaceApi.updateChannel(sessionId, {
-        ...(updates.mode !== undefined && { orchestrationMode: updates.mode }),
-        ...(updates.instruction !== undefined && { orchestrationInstruction: updates.instruction }),
-        ...(updates.verificationCmd !== undefined && { verificationCmd: updates.verificationCmd }),
+        orchestrationMode: updates.mode,
+        masterAgent: updates.leader,
+        orchestrationInstruction: updates.instruction,
+        verificationCmd: updates.verificationCmd,
       });
+      setSessions((previous) => previous.map((session) => session.sessionId === sessionId ? apply(session) : session));
+      return true;
     } catch {
-      if (rollback.prev) {
-        const restored = rollback.prev;
-        setSessions((prev) =>
-          prev.map((s) => (s.sessionId === sessionId ? restored : s))
-        );
-      }
       toast.error('Could not save collaboration settings');
+      return false;
     }
   }, []);
 
@@ -1877,7 +1832,6 @@ export function WorkspaceProvider({
     moveSessionToFolder,
     addParticipant,
     removeParticipant,
-    setSessionMaster,
     setSessionOrchestration,
     renameWorkspace,
     refreshWorkspace,
@@ -1901,7 +1855,7 @@ export function WorkspaceProvider({
     stoppingSessionIds, completedSessionIds, monitorMode, acknowledgeCompletion, agentModes,
     updateLastMessage, setSessionActive, updateAgentMode, stopAllAgents, setCurrentSessionId,
     consumeSkipFocus, setSelectedFileId, currentFilePath, setCurrentFilePath, createSession, draftSession, materializeDraft,
-    renameSession, updateSession, moveSessionToFolder, addParticipant, removeParticipant, setSessionMaster,
+    renameSession, updateSession, moveSessionToFolder, addParticipant, removeParticipant,
     setSessionOrchestration, renameWorkspace, refreshWorkspace, refreshAgents, refreshFiles,
     uploadFile, deleteFile, deleteFileUndoable, dmConversations, refreshDMConversations,
     notificationSound, setNotificationSound, realtimeStatus, reconnectRealtime,

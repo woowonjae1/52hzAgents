@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { ChevronDown, CircleAlert, CornerDownRight, FileDiff } from 'lucide-react';
+import { Activity, ChevronRight, CircleAlert, CornerDownRight, FileDiff, ListTree } from 'lucide-react';
 import type { TurnDiffSelection } from '@/components/layout/layout-context';
 import { EventLinePre } from '@/components/ai-elements/event-line';
 import { BadgeDot } from '@/components/ui/badge';
@@ -14,7 +14,8 @@ import type { AgentTurn } from '@/lib/use-agent-turns';
 import type { WorkspaceAgent, WorkspaceMessage } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { getStepIcon, parseMessageStep } from './step-parser';
-import { isToolCallMessage } from './message-kinds';
+import { isAssignmentPlan } from '@/lib/assignments';
+import { executionKind } from './message-kinds';
 import { resolveToolPairs } from './intermediate-steps';
 
 interface PendingAction {
@@ -29,7 +30,7 @@ type ActivityRow = {
   agentName: string;
   time: string | null;
 } & (
-  | { kind: 'attention'; label: string }
+  | { kind: 'event'; label: string }
   | { kind: 'files'; changes: Omit<TurnDiffSelection, 'path'> }
   | {
     kind: 'tool';
@@ -47,15 +48,23 @@ const timeFormat = new Intl.DateTimeFormat(undefined, {
 });
 
 function collectActivity(messages: WorkspaceMessage[], pending: PendingAction[]): ActivityRow[] {
-  const actions = new Map(pending.map((action) => [action.id, action]));
+  const attentionIds = new Set(pending.map((action) => action.id));
   const recordedTurns = new Set<string>();
   const rows: ActivityRow[] = [];
   for (const message of resolveToolPairs(messages).slice().reverse()) {
-    if (message.senderType !== 'agent') continue;
     const { messageId, senderName, createdAt, metadata, sessionId } = message;
     const row = { id: messageId, messageId, agentName: senderName, time: createdAt };
-    const approval = actions.get(messageId);
-    if (approval) rows.push({ ...row, id: `${messageId}:action`, kind: 'attention', label: approval.label });
+    if (message.senderType !== 'agent') {
+      if (isAssignmentPlan(metadata.assignments)) {
+        metadata.assignments.items.forEach(({ agent, instruction }, index) => {
+          rows.push({ ...row, id: messageId + ':' + index, agentName: agent, kind: 'event',
+            label: 'Assigned · ' + instruction.split('\n', 1)[0].slice(0, 100) });
+        });
+      }
+      continue;
+    }
+    const kind = executionKind(message);
+    const approval = attentionIds.has(messageId);
     const turn = metadata.turn_changes;
     if (turn?.turn_id && turn.status !== 'rolled_back' && turn.changes?.length && !recordedTurns.has(turn.turn_id)) {
       recordedTurns.add(turn.turn_id);
@@ -64,7 +73,15 @@ function collectActivity(messages: WorkspaceMessage[], pending: PendingAction[])
         changes: { sessionId, agentName: senderName, turnId: turn.turn_id, files: turn.changes },
       });
     }
-    if (isToolCallMessage(message) && !approval) {
+    if (!approval && !messageId.startsWith('optimistic-')) {
+      const label = kind === 'reasoning' ? 'Reasoning summary'
+        : kind === 'plan' ? 'Plan updated'
+        : kind === 'status' ? message.content.trim().slice(0, 100)
+        : kind === 'error' ? 'Execution failed'
+        : kind === 'message' && !turn?.changes?.length && message.content ? 'Reply' : '';
+      if (label) rows.push({ ...row, kind: 'event', label });
+    }
+    if (kind === 'tool' && !approval) {
       const step = parseMessageStep(message);
       const label = step.toolDisplay || 'Tool call';
       const summary = step.summary?.toLowerCase().startsWith(`${label.toLowerCase()} `)
@@ -89,7 +106,8 @@ function collectActivity(messages: WorkspaceMessage[], pending: PendingAction[])
 const statusStyles = {
   approval: 'text-status-warning',
   error: 'text-status-danger',
-  running: 'text-selection-foreground',
+  queued: 'text-foreground-muted',
+  running: 'text-selection-foreground motion-safe:animate-pulse',
   completed: 'text-status-success',
   ready: 'text-foreground-muted',
   offline: 'text-foreground-extra-muted',
@@ -145,7 +163,7 @@ function ActivityTool({
 }
 
 export function SessionActivity({
-  agents, participants, turns, messages, pending, selectedDiff, onOpenDiff, onReveal,
+  agents, participants, turns, messages, pending, selectedDiff, onOpenDiff, onReveal, onOpenAgents,
 }: {
   agents: WorkspaceAgent[];
   participants: string[];
@@ -155,130 +173,176 @@ export function SessionActivity({
   selectedDiff: TurnDiffSelection | null;
   onOpenDiff: (selection: TurnDiffSelection) => void;
   onReveal: (id: string) => void;
+  onOpenAgents: () => void;
 }) {
   const rows = useMemo(() => collectActivity(messages, pending), [messages, pending]);
   const [agentFilter, setAgentFilter] = useState<string | null>(null);
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(() => pending.length > 0);
+  const queued = useMemo(() => {
+    const waiting = new Map<string, string>();
+    for (const message of messages) {
+      const { task_id, queued_agents, queued_wake } = message.metadata;
+      if (!task_id) continue;
+      if (Array.isArray(queued_agents)) {
+        for (const name of queued_agents) waiting.set(name, task_id);
+      }
+      if (queued_wake) {
+        for (const name of message.targetAgents ?? []) {
+          if (waiting.get(name) === task_id) waiting.delete(name);
+        }
+      } else if (message.senderType === 'agent' && waiting.get(message.senderName) === task_id) {
+        waiting.delete(message.senderName);
+      }
+    }
+    return waiting;
+  }, [messages]);
   const agentNames = [...new Set([
     ...participants,
+    ...queued.keys(),
     ...turns.map((turn) => turn.agentName),
     ...rows.map((row) => row.agentName),
   ])];
-  if (agentNames.length < 2 && rows.length === 0 && !turns.some((turn) => turn.state !== 'idle')) return null;
-
-  const shown = agentFilter ? rows.filter((row) => row.agentName === agentFilter) : rows;
+  const filteredAgent = agentFilter && agentNames.includes(agentFilter) ? agentFilter : null;
+  const shown = rows.filter((row) => !filteredAgent || row.agentName === filteredAgent);
+  const hasRun = turns.some((turn) => turn.state === 'running') || queued.size > 0;
+  const relevantAgents = agentNames.length ? agents.filter((agent) => agentNames.includes(agent.agentName)) : agents;
+  const hasAvailableAgent = relevantAgents.some((agent) => agent.status === 'online' || agent.status === 'launching');
 
   return (
-    <section aria-label="Session activity" className="shrink-0 border-b border-border bg-surface1/50 text-2xs">
-      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 px-3.5 py-1.5">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          aria-expanded={expanded}
-          onClick={() => setExpanded(!expanded)}
-          className="h-6 gap-1 px-1.5 text-2xs text-foreground"
-        >
-          <ChevronDown className={cn('size-3.5 text-foreground-muted', !expanded && '-rotate-90')} />
-          <span>Execution</span>
-        </Button>
-        <div className="flex min-w-0 flex-wrap gap-1 border-l border-border ps-2" aria-label="Agents in this session">
-          {agentNames.map((name) => {
-            const turn = turns.find((item) => item.agentName === name);
-            const action = pending.find((item) => item.agentName === name);
-            const online = agents.some((item) => item.agentName === name && item.status === 'online');
-            const state = action ? 'approval'
-              : turn?.state === 'error' ? 'error'
-              : turn?.state === 'running' ? 'running'
-              : turn?.endedAt ? 'completed'
-              : online ? 'ready' : 'offline';
-            const label = action?.label ?? {
-              approval: 'Needs attention', error: 'Failed', running: 'Running',
-              completed: 'Completed', ready: 'Ready', offline: 'Offline',
-            }[state];
-            return (
-              <Button
-                key={name}
-                type="button"
-                variant="ghost"
-                size="sm"
-                aria-pressed={agentFilter === name}
-                onClick={() => { setAgentFilter(agentFilter === name ? null : name); setExpanded(true); }}
-                className={cn(
-                  'h-6 min-w-0 gap-1.5 border border-transparent px-1.5 text-2xs',
-                  agentFilter === name && 'border-selection-border bg-selection hover:bg-selection',
+    <section aria-label="Session activity" className="flex h-full min-h-0 flex-col bg-surface2">
+      {pending.length > 0 && (
+        <section aria-label="Needs attention" className="shrink-0 border-b border-border bg-background px-3 py-2.5">
+          <h2 className="mb-1 flex items-center gap-2 text-xs font-semibold text-status-warning">
+            <CircleAlert className="size-3.5" /> Needs attention <span className="tabular-nums">{pending.length}</span>
+          </h2>
+          <div className="max-h-36 overflow-y-auto">
+            {pending.map(({ id, agentName, label }) => (
+              <button key={id} type="button" onClick={() => onReveal(id)} aria-label={label}
+                className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+                <span className="min-w-0 flex-1 truncate font-medium">{agentName}</span>
+                <span className="text-xs text-muted-foreground">{label}</span>
+                <CornerDownRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {agentNames.length > 0 && (
+        <section aria-label="Agents in this session" className="shrink-0 border-b border-border px-3 py-2.5">
+          <div className="mb-1 flex items-center justify-between">
+            <h2 className="text-xs font-semibold">Agents</h2>
+            {rows.length > 0 && <Button type="button" variant="ghost" size="sm" aria-pressed={filteredAgent === null}
+              onClick={() => setAgentFilter(null)} className={cn('h-6', filteredAgent === null && 'bg-muted text-foreground')}>
+              All agents
+            </Button>}
+          </div>
+          <div className="max-h-[min(12rem,25vh)] overflow-y-auto">
+            {agentNames.map((name) => {
+              const turn = turns.find((item) => item.agentName === name);
+              const action = pending.find((item) => item.agentName === name);
+              const online = agents.some((item) => item.agentName === name && item.status === 'online');
+              const state = action ? 'approval'
+                : queued.has(name) ? 'queued'
+                : turn?.state === 'error' ? 'error'
+                : turn?.state === 'running' ? 'running'
+                : turn?.endedAt ? 'completed'
+                : online ? 'ready' : 'offline';
+              const label = action?.label ?? {
+                approval: 'Needs attention', queued: 'Queued', error: 'Failed', running: 'Running',
+                completed: 'Completed', ready: 'Ready', offline: 'Offline',
+              }[state];
+              return (
+                <button key={name} type="button" aria-pressed={filteredAgent === name}
+                  onClick={() => setAgentFilter(filteredAgent === name ? null : name)}
+                  className={cn(
+                    'flex min-h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                    filteredAgent === name && 'bg-selection hover:bg-selection',
+                  )}>
+                  <BadgeDot aria-hidden className={cn('shrink-0 opacity-100', statusStyles[state])} />
+                  <span className="min-w-0 flex-1 truncate font-medium">{name}</span>
+                  <span className={cn('text-xs', statusStyles[state])}>{label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      <div className="flex min-h-0 flex-1 flex-col bg-background">
+        {rows.length > 0 && (
+          <div className="flex min-h-9 shrink-0 items-center gap-2 border-b border-border px-3 text-xs font-semibold">
+            <ListTree className="size-3.5 text-muted-foreground" /> Timeline
+            <span className="ml-auto truncate font-normal text-muted-foreground">{filteredAgent ?? 'Newest first'}</span>
+          </div>
+        )}
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-2">
+          {shown.length === 0 && (
+            <div className="mx-1 flex items-start gap-2.5 border-b border-border py-4">
+              <Activity aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+              <div className="min-w-0">
+                <p className="text-[13px] font-medium">
+                  {filteredAgent ? 'No events from this agent' : hasRun ? 'Waiting for the first event' : 'No execution yet'}
+                </p>
+                {filteredAgent ? (
+                  <Button type="button" size="sm" variant="ghost" onClick={() => setAgentFilter(null)} className="mt-1 h-6 px-0">
+                    Show all events
+                  </Button>
+                ) : !hasAvailableAgent && !hasRun && pending.length === 0 ? (
+                  <Button type="button" size="sm" variant="ghost" onClick={onOpenAgents} className="mt-1 h-6 px-0">
+                    {agents.length > 0 ? 'Manage connections' : 'Connect an agent'}
+                  </Button>
+                ) : (
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    {pending.length > 0 ? 'Review the request above to continue.' : hasRun ? 'Tool activity will appear here as it arrives.' : 'Send a task in the conversation to start a run.'}
+                  </p>
                 )}
-              >
-                <BadgeDot aria-hidden className={cn('shrink-0 opacity-100', statusStyles[state], state === 'offline' && 'opacity-45')} />
-                <span className="max-w-32 truncate text-foreground">{name}</span>
-                <span className={state === 'approval' ? 'text-status-warning' : 'text-foreground-muted'}>{label}</span>
-              </Button>
-            );
-          })}
-        </div>
-      </div>
-      {expanded && (
-        <div className="max-h-36 overflow-y-auto overscroll-contain border-t border-border/60 bg-surface0/65 px-3.5 py-1 has-[[data-slot=trace-collapsible-content][data-state=open]]:max-h-[min(16rem,35dvh)]">
-          {shown.length === 0 && <p className="py-1.5 pl-1 text-foreground-muted">No execution events yet.</p>}
+              </div>
+            </div>
+          )}
           <Trace aria-label="Execution events">
             {shown.map((row) => {
               const time = row.time ? new Date(row.time) : null;
               const stamp = time && !Number.isNaN(time.getTime()) ? timeFormat.format(time) : '';
               return (
-                <div key={row.id} role="listitem" className="flex min-h-7 items-start gap-2 rounded-md px-1.5 py-0.5 hover:bg-surface2/65">
-                  <time className="hidden w-[5.25rem] shrink-0 py-0.5 font-mono tabular-nums text-foreground-muted sm:block">{stamp}</time>
-                  <span className="w-[5rem] shrink-0 truncate py-0.5 text-foreground-muted" title={row.agentName}>{row.agentName}</span>
+                <div key={row.id} role="listitem" className="min-w-0 border-l border-border pl-2 pb-2">
+                  <div className="flex min-w-0 items-center justify-between gap-2 px-1.5 text-[11px] text-muted-foreground">
+                    <span className="truncate font-medium" title={row.agentName}>{row.agentName}</span>
+                    <time className="shrink-0 tabular-nums">{stamp}</time>
+                  </div>
                   {row.kind === 'files' ? (
-                    <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                      <TraceLine className="px-1.5">
-                        <TraceIcon><FileDiff /></TraceIcon>
-                        <TraceTitle>Changed</TraceTitle>
-                      </TraceLine>
+                    <div className="mt-1 rounded-md border border-border bg-surface2">
                       {row.changes.files.map((file) => {
                         const selection = { ...row.changes, path: file.path };
                         const active = selectedDiff?.turnId === selection.turnId && selectedDiff.path === file.path;
                         return (
-                          <Button
-                            key={file.path}
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            title={file.path}
-                            aria-label={`Open diff for ${file.path}`}
-                            aria-pressed={active}
-                            onClick={() => onOpenDiff(selection)}
-                            className={cn(
-                              'h-6 min-w-0 gap-1 px-1.5 font-mono text-2xs text-selection-foreground hover:bg-selection hover:text-selection-foreground',
-                              active && 'bg-selection',
-                            )}
-                          >
-                            <span className="truncate">{file.path}</span>
-                          </Button>
+                          <button key={file.path} type="button" title={file.path} aria-label={'Open diff for ' + file.path}
+                            aria-pressed={active} onClick={() => onOpenDiff(selection)}
+                            className={cn('flex min-h-8 w-full min-w-0 items-center gap-1.5 px-2 text-left text-xs hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring', active && 'bg-selection hover:bg-selection')}>
+                            <FileDiff aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+                            <span className="min-w-0 flex-1 truncate font-mono">{file.path}</span>
+                            {file.additions > 0 && <span className="tabular-nums text-status-success">+{file.additions}</span>}
+                            {file.deletions > 0 && <span className="tabular-nums text-status-danger">−{file.deletions}</span>}
+                            <ChevronRight aria-hidden className="size-3 shrink-0 text-muted-foreground" />
+                          </button>
                         );
                       })}
                     </div>
-                  ) : row.kind === 'attention' ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      title={row.label}
-                      onClick={() => onReveal(row.messageId)}
-                      className="h-6 min-w-0 justify-start gap-1.5 px-1.5 text-left text-2xs font-normal text-foreground"
-                    >
-                      <TraceLine status="pending">
-                        <TraceIcon><CircleAlert /></TraceIcon>
-                        <TraceTitle>{row.label}</TraceTitle>
-                      </TraceLine>
-                      <CornerDownRight className="size-3 shrink-0 text-foreground-muted" />
+                  ) : row.kind === 'tool' ? (
+                    <ActivityTool row={row} onReveal={onReveal} />
+                  ) : (
+                    <Button type="button" variant="ghost" size="sm" title={row.label} onClick={() => onReveal(row.messageId)}
+                      className="h-auto min-h-7 max-w-full justify-start gap-2 px-1.5 text-left text-xs font-normal">
+                      <span className="min-w-0 truncate">{row.label}</span>
+                      <CornerDownRight aria-hidden className="size-3 shrink-0 text-muted-foreground" />
                     </Button>
-                  ) : <ActivityTool row={row} onReveal={onReveal} />}
+                  )}
                 </div>
               );
             })}
           </Trace>
         </div>
-      )}
+      </div>
     </section>
   );
 }

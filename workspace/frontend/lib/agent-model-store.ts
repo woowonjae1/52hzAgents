@@ -1,30 +1,6 @@
 'use client';
 
-/**
- * One place that knows which model each agent is running.
- *
- * TWO SURFACES CHANGE AN AGENT'S MODEL and they both write the same control
- * event: the composer chip (`components/chat/agent-model-switcher.tsx`) and
- * the agent profile panel (`components/agents/agent-profile-panel.tsx`).
- * Mission Control used to have a third copy of this control on its agent
- * cards, but that just meant the same fact could disagree across three
- * places, so it was removed there — Mission Control still calls
- * `hydrateAgentModels` to keep the store warm from its own usage poll, but it
- * never performs a user-initiated switch. The server was never the problem —
- * `sendAgentControl(name, 'set_model', …)` is the same call from both
- * remaining surfaces. The problem was that each one kept its OWN `useState`
- * copy of "current model", fetched on its own schedule, so switching in one
- * place left the other showing the old value until its next poll.
- *
- * So the fact lives here instead, outside React, and every surface subscribes.
- * A switch anywhere is visible everywhere on the next frame.
- *
- * This is deliberately NOT in `workspace-context`: that provider hands ~90
- * values to 46 consumers off one memo, so adding a field there means every
- * model switch re-renders the whole app. `useSyncExternalStore` re-renders only
- * the components that read this.
- */
-
+// Model options reported by each agent, shared by the picker and the composer.
 import { useSyncExternalStore } from 'react';
 
 export interface AgentModelOption {
@@ -229,56 +205,25 @@ export function setCurrentModel(agentName: string, modelId: string | undefined):
   emit();
 }
 
-/*
-  Per-thread persistence. The key format is the one the composer chip already
-  wrote, so a workspace that has been in use keeps its saved choices.
-*/
-const storageKey = (sessionId: string, agentName: string) =>
-  `52hz_model_${sessionId}_${agentName}`;
-const defaultStorageKey = (agentName: string) =>
-  `52hz_model_default_${agentName}`;
+// Keep the existing keys so saved choices continue to apply.
+const storageKey = (sessionId: string | null | undefined, agentName: string) =>
+  `52hz_model_${sessionId || 'default'}_${agentName}`;
 
-export function rememberForSession(sessionId: string, agentName: string, modelId: string): void {
+export function rememberModel(sessionId: string | null | undefined, agentName: string, modelId: string): void {
   try {
     localStorage.setItem(storageKey(sessionId, agentName), modelId);
-    localStorage.setItem(defaultStorageKey(agentName), modelId);
   } catch {
-    // Private windows and cleared site data both throw here; the switch itself
-    // already reached the agent, so this is only the memory of it.
+    // The live selection remains usable with browser storage disabled.
   }
 }
 
-export function restoreForSession(sessionId: string, agentNames: string[]): void {
-  for (const name of agentNames) {
-    try {
-      const isAntigravity = name.toLowerCase() === 'antigravity' || name.toLowerCase() === 'agy';
-      const sKey = storageKey(sessionId, name);
-      const dKey = defaultStorageKey(name);
-      const saved = localStorage.getItem(sKey) || localStorage.getItem(dKey);
-      if (saved) {
-        if (isAntigravity && /3\.5/i.test(saved)) {
-          localStorage.removeItem(sKey);
-          localStorage.removeItem(dKey);
-          continue;
-        }
-        // If options are already known, validate that saved choice is not a delisted model
-        const opts = state[name]?.options;
-        if (opts && opts.length > 0) {
-          const lower = saved.toLowerCase();
-          const exists = opts.some(
-            (o) => o.id.toLowerCase() === lower || o.name.toLowerCase() === lower || o.shortName.toLowerCase() === lower,
-          );
-          if (!exists) {
-            localStorage.removeItem(sKey);
-            localStorage.removeItem(dKey);
-            setCurrentModel(name, opts[0]?.id);
-            continue;
-          }
-        }
-        setCurrentModel(name, saved);
-      }
-    } catch {
-      return;
-    }
+export function rememberedModel(sessionId: string | null | undefined, agentName: string): string | undefined {
+  try {
+    const saved = localStorage.getItem(storageKey(sessionId, agentName)) ||
+      localStorage.getItem(storageKey(sessionId, agentName.toLowerCase()));
+    const isAntigravity = /^(antigravity|agy)$/i.test(agentName);
+    return saved && !(isAntigravity && /3\.5/i.test(saved)) ? saved : undefined;
+  } catch {
+    return undefined;
   }
 }

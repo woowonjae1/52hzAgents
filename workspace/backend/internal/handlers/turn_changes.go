@@ -95,8 +95,9 @@ func (f turnFileFingerprint) differsFrom(other turnFileFingerprint) bool {
 // turnSnapshot is the state of a working directory at one instant: HEAD plus a
 // fingerprint of every path git considers dirty.
 type turnSnapshot struct {
-	Head  string                         `json:"head"`
-	Files map[string]turnFileFingerprint `json:"files"`
+	Commit string                         `json:"commit,omitempty"`
+	Head   string                         `json:"head"`
+	Files  map[string]turnFileFingerprint `json:"files"`
 }
 
 // turnFileChange is one attributed file. Additions/Deletions are the file's
@@ -225,9 +226,12 @@ func captureTurnSnapshot(dir string) (*turnSnapshot, error) {
 // path into `failedPaths` rather than restoring it -- safe, but the caller sees a
 // raw git pathspec error instead of an explanation.
 func captureBaseCommit(dir, turnID, head string) string {
-	stashCommit, err := runGit(dir, "stash", "create")
+	stashCommit, err := runGit(dir, "-c", "user.name=Workbench", "-c", "user.email=workbench@localhost", "stash", "create")
 	stashCommit = strings.TrimSpace(stashCommit)
-	if err != nil || stashCommit == "" {
+	if err != nil {
+		return ""
+	}
+	if stashCommit == "" {
 		return head
 	}
 	if _, err := runGit(dir, "update-ref", checkpointRefPrefix+turnID, stashCommit); err != nil {
@@ -257,8 +261,9 @@ func pruneCheckpointRefs(workspaceID, dir string) {
 		// Deleting a ref that was never created (a clean-tree turn kept HEAD as
 		// its base) is a harmless no-op, so the result is not worth branching on.
 		_, _ = runGit(dir, "update-ref", "-d", checkpointRefPrefix+row.ID)
+		_, _ = runGit(dir, "update-ref", "-d", checkpointRefPrefix+row.ID+"-end")
 		if err := db.DB.Model(&models.AgentTurnChange{}).Where("id = ?", row.ID).
-			Update("base_commit", "").Error; err != nil {
+			Updates(map[string]interface{}{"base_commit": "", "result_snapshot": nil}).Error; err != nil {
 			log.Printf("turn-changes: failed to clear aged checkpoint on turn %s: %v", row.ID, err)
 		}
 	}
@@ -468,7 +473,7 @@ func openAgentTurnWithBypass(workspaceID string, channel *models.Channel, agentN
 				busyAgents := strings.Join(others, ", @")
 				queueMsg := fmt.Sprintf("⏳ @%s 排队中：@%s 正在目录 `%s` 工作，将在前序任务完成后自动开始。",
 					agentName, busyAgents, dir)
-				RelaySystemAlert(workspaceID, "channel/"+channel.Name, queueMsg)
+				relayQueueNotice(workspaceID, "channel/"+channel.Name, queueMsg, agentName, taskID)
 			}
 			return false
 		}
@@ -526,6 +531,20 @@ func closeAgentTurn(workspaceID string, channel *models.Channel, agentName strin
 	}
 
 	changes := diffTurnSnapshots(record.WorkingDir, &base, final)
+	// Save the result before releasing this directory. A later writer must
+	// never change the diff of a finished turn. Untracked data stays on disk.
+	if len(changes) > 0 && record.BaseCommit != "" {
+		final.Commit = captureBaseCommit(record.WorkingDir, record.ID+"-end", final.Head)
+		if final.Commit != "" {
+			stats := readNumstat(record.WorkingDir, "diff", "--no-renames", "--numstat", record.BaseCommit, final.Commit)
+			for i, change := range changes {
+				if count, ok := stats[change.Path]; ok {
+					changes[i].Additions, changes[i].Deletions = count[0], count[1]
+				}
+			}
+		}
+		record.ResultSnapshot, _ = json.Marshal(final)
+	}
 	additions, deletions := 0, 0
 	for _, change := range changes {
 		additions += change.Additions
@@ -547,12 +566,13 @@ func closeAgentTurn(workspaceID string, channel *models.Channel, agentName strin
 
 	if err := db.DB.Model(&models.AgentTurnChange{}).Where("id = ?", record.ID).
 		Updates(map[string]interface{}{
-			"status":      "closed",
-			"changes":     encoded,
-			"additions":   additions,
-			"deletions":   deletions,
-			"file_count":  len(changes),
-			"finished_at": nowMs,
+			"status":          "closed",
+			"changes":         encoded,
+			"result_snapshot": record.ResultSnapshot,
+			"additions":       additions,
+			"deletions":       deletions,
+			"file_count":      len(changes),
+			"finished_at":     nowMs,
 		}).Error; err != nil {
 		log.Printf("turn-changes: failed to close turn %s: %v", record.ID, err)
 	} else if len(changes) > 0 {
@@ -658,6 +678,7 @@ func drainDirQueue(workspaceID, dir string) {
 				"target_agents": []string{queued.AgentName},
 				"task_id":       queued.TaskID,
 				"queued_wake":   true,
+				"turn_id":       queued.ID,
 			}
 
 			// If we have the triggering event that caused this turn to be queued, forward its full task content & deliverables
@@ -666,6 +687,14 @@ func drainDirQueue(workspaceID, dir string) {
 				if err := db.DB.Where("id = ?", queued.TriggerEventID).First(&triggerEvent).Error; err == nil {
 					var origPayload map[string]interface{}
 					if err := json.Unmarshal(triggerEvent.Payload, &origPayload); err == nil {
+						var original map[string]interface{}
+						_ = json.Unmarshal(triggerEvent.Metadata, &original)
+						scopeAssignment(origPayload, original, queued.AgentName)
+						for _, key := range []string{"agent_models", "agent_mode"} {
+							if value, ok := original[key]; ok {
+								metadata[key] = value
+							}
+						}
 						if origContent, ok := origPayload["content"].(string); ok && strings.TrimSpace(origContent) != "" {
 							trimmed := strings.TrimSpace(origContent)
 							payload["content"] = fmt.Sprintf("@%s 前序任务已完成，排队结束。请在目录 `%s` 继续执行任务：\n\n%s", queued.AgentName, dir, trimmed)
@@ -895,13 +924,36 @@ func recordTurnChanges(workspaceID string, req *SendEventRequest, eventID string
 		return
 	}
 
-	// Always close open turn when the agent posts ANY event (chat, error, status, response)
-	if isAgentSource(req.Source) {
-		if actor := agentNameFromSource(req.Source); actor != "" {
-			if turnRec := closeAgentTurn(workspaceID, &channel, actor); turnRec != nil && turnRec.FileCount > 0 {
+	// Progress, previews and approval requests belong to the open turn.
+	// Only a terminal reply may release a shared working directory.
+	kind := messageType(req.Payload)
+	if req.Metadata["tool_approval_request"] != nil || req.Metadata["tool_approval_response"] != nil ||
+		(kind != "chat" && kind != "error" && kind != "response") {
+		if isAgentSource(req.Source) {
+			var turn models.AgentTurnChange
+			if db.DB.Select("id", "task_id").Where("workspace_id = ? AND channel_id = ? AND agent_name = ? AND status = ?",
+				workspaceID, channel.ID, agentNameFromSource(req.Source), "open").
+				Order("started_at desc").Limit(1).Find(&turn).RowsAffected > 0 {
 				if req.Metadata == nil {
 					req.Metadata = make(map[string]interface{})
 				}
+				req.Metadata["turn_id"] = turn.ID
+				req.Metadata["task_id"] = turn.TaskID
+			}
+		}
+		return
+	}
+	if isAgentSource(req.Source) {
+		if actor := agentNameFromSource(req.Source); actor != "" {
+			turnRec := closeAgentTurn(workspaceID, &channel, actor)
+			if turnRec != nil {
+				if req.Metadata == nil {
+					req.Metadata = make(map[string]interface{})
+				}
+				req.Metadata["task_id"] = turnRec.TaskID
+				req.Metadata["turn_id"] = turnRec.ID
+			}
+			if turnRec != nil && turnRec.FileCount > 0 {
 				var fileChanges []turnFileChange
 				if len(turnRec.Changes) > 0 {
 					_ = json.Unmarshal(turnRec.Changes, &fileChanges)

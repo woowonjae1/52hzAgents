@@ -30,7 +30,7 @@ interface NewThreadOptions {
   resumeFrom?: WorkspaceSession;
 }
 
-export type RightPanelTab = 'diff' | 'terminal' | null;
+export type RightPanelTab = 'activity' | 'diff' | 'terminal' | null;
 
 export interface TurnDiffSelection {
   sessionId: string;
@@ -40,7 +40,7 @@ export interface TurnDiffSelection {
   path: string;
 }
 
-const RESTORABLE_RIGHT_TABS = new Set<string>(['diff', 'terminal']);
+const RESTORABLE_RIGHT_TABS = new Set<string>(['activity', 'diff', 'terminal']);
 
 export type MobilePane = 'list' | 'detail';
 
@@ -66,11 +66,14 @@ interface LayoutState {
   mobilePane: MobilePane;
   openMobileDetail: () => void;
   openMobileList: () => void;
+  projectDetailOpen: boolean;
+  setProjectDetailOpen: (open: boolean) => void;
   isDetailExpanded: boolean;
   toggleDetailExpanded: () => void;
   activeRightTab: RightPanelTab;
   setActiveRightTab: (tab: RightPanelTab) => void;
   turnDiff: TurnDiffSelection | null;
+  lastReviewedDiff: TurnDiffSelection | null;
   openTurnDiff: (selection: TurnDiffSelection) => void;
   clearTurnDiff: () => void;
   agentConnectOpen: boolean;
@@ -98,7 +101,7 @@ function readLayout(): PersistedLayout {
     if (viewMode === 'settings' && settingsTab !== 'agents') {
       return { ...layout, viewMode: 'settings' };
     }
-    if (!viewMode || ['home', 'mission', 'connect', 'agents', 'settings'].includes(viewMode)) {
+    if (viewMode && ['home', 'mission', 'connect', 'agents', 'settings'].includes(viewMode)) {
       return { ...layout, viewMode: 'home' };
     }
     return { ...layout, viewMode: 'threads' };
@@ -174,6 +177,7 @@ export function LayoutProvider({ children }: { children: ReactNode }) {
   const openSettings = useCallback(() => setViewMode('settings'), [setViewMode]);
 
   const [selectedAgentName, setSelectedAgentName] = useState<string | null>(null);
+  const [projectDetailOpen, setProjectDetailOpen] = useState(true);
   const [mobilePane, setMobilePane] = useState<MobilePane>('list');
   const [isDetailExpanded, setIsDetailExpanded] = useState(() => readLayout().detailExpanded ?? false);
 
@@ -181,15 +185,20 @@ export function LayoutProvider({ children }: { children: ReactNode }) {
     const saved = readLayout().activeRightTab as string | null | undefined;
     return saved && RESTORABLE_RIGHT_TABS.has(saved) ? (saved as RightPanelTab) : null;
   });
+  useEffect(() => {
+    if (!activeProjectDir && readLayout().activeRightTab === undefined && window.matchMedia('(min-width: 1024px)').matches) {
+      setActiveRightTabState('activity');
+    }
+  }, [activeProjectDir]);
   const setActiveRightTab = useCallback((tab: RightPanelTab) => {
     setActiveRightTabState(tab);
     writeLayout({ activeRightTab: tab });
   }, []);
   const [diffSelection, setDiffSelection] = useState<(TurnDiffSelection & { workspaceId: string | null }) | null>(null);
-  const turnDiff = diffSelection?.sessionId === currentSessionId && diffSelection.workspaceId === workspaceId
-    ? diffSelection
-    : null;
+  const lastReviewedDiff = diffSelection?.workspaceId === workspaceId ? diffSelection : null;
+  const turnDiff = lastReviewedDiff?.sessionId === currentSessionId ? lastReviewedDiff : null;
   const openTurnDiff = useCallback((selection: TurnDiffSelection) => {
+    setProjectDetailOpen(true);
     setDiffSelection({ ...selection, workspaceId });
     setSelectedAgentName(null);
     if (isDetailExpanded) {
@@ -228,6 +237,7 @@ export function LayoutProvider({ children }: { children: ReactNode }) {
       const profile = source ? loadThreadProfile(source.sessionId) : null;
       if (profile) saveThreadProfile(draft.sessionId, profile);
       setSelectedAgentName(null);
+      setProjectDetailOpen(true);
       setViewMode('threads');
       if (isMobile) openMobileDetail();
     } catch (error) {
@@ -296,11 +306,14 @@ export function LayoutProvider({ children }: { children: ReactNode }) {
     mobilePane,
     openMobileDetail,
     openMobileList,
+    projectDetailOpen,
+    setProjectDetailOpen,
     isDetailExpanded,
     toggleDetailExpanded,
     activeRightTab,
     setActiveRightTab,
     turnDiff,
+    lastReviewedDiff,
     openTurnDiff,
     clearTurnDiff,
     agentConnectOpen,
@@ -312,8 +325,8 @@ export function LayoutProvider({ children }: { children: ReactNode }) {
     isSidebarResizing, viewMode, setViewMode, canGoBack, canGoForward, goBack, goForward,
     openSettings,
     selectedAgentName, isAgentPanelOpen, mobilePane, openMobileDetail,
-    openMobileList, isDetailExpanded, toggleDetailExpanded,
-    activeRightTab, setActiveRightTab, turnDiff, openTurnDiff, clearTurnDiff,
+    openMobileList, projectDetailOpen, isDetailExpanded, toggleDetailExpanded,
+    activeRightTab, setActiveRightTab, turnDiff, lastReviewedDiff, openTurnDiff, clearTurnDiff,
     agentConnectOpen, openAgentConnect, openNewThread,
   ]);
 

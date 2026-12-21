@@ -38,10 +38,6 @@ export function WorkspaceLoadingScreen() {
     >
       <div
         className="hidden md:flex shrink-0 flex-col bg-surface-sidebar border-e border-border-chrome"
-        style={{ width: 'var(--dock-width, 48px)' }}
-      />
-      <div
-        className="hidden md:flex shrink-0 flex-col bg-surface-sidebar border-e border-border-chrome"
         style={{ width: 'var(--sidebar-width)' }}
       >
         <div className="flex items-center gap-2 px-5 shrink-0" style={{ height: 'var(--header-height)' }}>
@@ -82,6 +78,7 @@ function WrapperInner() {
     isAgentPanelOpen,
     selectedAgentName,
     isSidebarOpen,
+    sidebarWidth,
     setSidebarOpen,
     isDetailExpanded,
     mobilePane,
@@ -99,19 +96,23 @@ function WrapperInner() {
     isResizing: isStudioResizing,
     separatorProps: studioSeparatorProps,
   } = useSplitter({
-    min: 380,
-    max: () => (typeof window !== 'undefined' ? Math.max(400, window.innerWidth - 380) : 900),
-    defaultWidth: 480,
+    min: 320,
+    max: () => {
+      if (typeof window === 'undefined') return 640;
+      const available = window.innerWidth - (isSidebarOpen ? sidebarWidth : 0);
+      return Math.max(320, Math.min(720, window.innerWidth >= 1024 ? available - 420 : available - 24));
+    },
+    defaultWidth: 400,
     storageKey: 'studio_panel_width',
     edge: 'end',
-    label: 'Resize Studio panel',
+    label: 'Resize session inspector',
   });
 
   const isStudioOpen =
     !isDetailExpanded &&
     !isAgentPanelOpen &&
     activeRightTab !== null &&
-    !isHome;
+    viewMode === 'threads';
 
   const effectiveStudioTab = activeRightTab;
 
@@ -176,7 +177,7 @@ function WrapperInner() {
         {isAgentPanelOpen && <AgentProfilePanel key={selectedAgentName} />}
         <GlobalShortcuts />
         <DesktopIntegration />
-        <RealtimeStatus />
+        {mobilePane === 'list' || viewMode !== 'threads' ? <RealtimeStatus /> : null}
         <WindowTitle />
         <ErrorLogDialog />
       </div>
@@ -196,7 +197,6 @@ function WrapperInner() {
       />
       <GlobalShortcuts />
       <DesktopIntegration />
-      <RealtimeStatus />
       <WindowTitle />
       <ErrorLogDialog />
       <DropzoneOverlay />

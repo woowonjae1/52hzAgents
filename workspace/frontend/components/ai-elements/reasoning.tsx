@@ -1,16 +1,13 @@
 'use client';
 
-import { Brain, Copy, Check, Sparkles } from 'lucide-react';
-import { useState, useMemo } from 'react';
-import { toast } from '@/lib/toast';
+import { Brain, ChevronRight, Copy, Check } from 'lucide-react';
+import { useId, useState } from 'react';
+import { AgentDisclosure } from '@/components/agents/agent-disclosure';
 import { copyWithToast } from '@/lib/desktop';
 import { MarkdownContent } from '@/components/chat/markdown-content';
-import { EventLine, EventLineAction } from './event-line';
 import { ThinkingShimmer } from '@/components/agents/loading-states/thinking-shimmer';
-import { formatElapsed } from '@/lib/use-elapsed';
+import { formatElapsed, useElapsedFrom } from '@/lib/use-elapsed';
 import { cn } from '@/lib/utils';
-
-const LONG_THOUGHT_MS = 60_000;
 
 export interface ReasoningProps {
   content: string;
@@ -31,25 +28,10 @@ export function Reasoning({
 }: ReasoningProps) {
   const [copied, setCopied] = useState(false);
 
-  const durationText = useMemo(
-    () => (durationMs && durationMs > 0 ? formatElapsed(durationMs) : null),
-    [durationMs]
-  );
-
-  // Long enough that "why is this taking so long" is a real question.
-  const notablyLong = (durationMs ?? 0) >= LONG_THOUGHT_MS;
-
-  /*
-    THE WORD COUNT IS GONE, AND THE DURATION ONLY SPEAKS WHEN IT HAS NEWS.
-
-    Every thought carried "39.7s · ~1048 words". Nobody has ever made a decision
-    because a thought was 1048 words rather than 900 — it is measurable, not
-    useful, and it sat on every message in the transcript.
-
-    Elapsed time does carry something, but only at the tail: 4s is the normal
-    case and saying so on every row is the same noise. Above the threshold it
-    is genuinely worth knowing, so that is when it appears.
-  */
+  const [expanded, setExpanded] = useState(defaultExpanded);
+  const contentId = useId();
+  const elapsed = useElapsedFrom(isStreaming ? startTime : null, isStreaming);
+  const duration = isStreaming ? elapsed : durationMs && durationMs > 0 ? formatElapsed(durationMs) : null;
 
   const handleCopy = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -64,51 +46,40 @@ export function Reasoning({
   if (!content && !isStreaming) return null;
 
   return (
-    <EventLine
-      className={className}
-      icon={<Brain className={cn(isStreaming && 'text-primary animate-pulse')} />}
-      label={
-        isStreaming ? (
-          <ThinkingShimmer duration={1.8} className="text-foreground font-medium tracking-tight">
-            Thinking…
-          </ThinkingShimmer>
-        ) : durationText ? (
-          <span>
-            Thought for <span className="tabular-nums font-mono text-xs text-foreground-muted">{durationText}</span>
-          </span>
-        ) : (
-          'Thought'
-        )
-      }
-      meta={undefined}
-      startTime={startTime}
-      state={isStreaming ? 'running' : 'idle'}
-      defaultOpen={defaultExpanded}
-      actions={
-        content ? (
-          <EventLineAction onClick={handleCopy} title="Copy reasoning text">
+    <div className={cn('min-w-0', className)}>
+      <div className="flex min-h-7 items-center gap-2">
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-controls={contentId}
+          disabled={!content}
+          onClick={() => setExpanded(!expanded)}
+          className="flex min-h-7 min-w-0 items-center gap-2 rounded text-[13px] font-medium text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <Brain aria-hidden className={cn('size-4 shrink-0', isStreaming && 'text-primary motion-safe:animate-pulse')} />
+          {isStreaming ? <ThinkingShimmer duration={1.8}>Thinking…</ThinkingShimmer> : 'Reasoning summary'}
+          {duration && <span className="text-xs font-normal tabular-nums">{duration}</span>}
+          {content && <ChevronRight aria-hidden className={cn('size-3 shrink-0 motion-safe:transition-transform', expanded && 'rotate-90')} />}
+        </button>
+        {expanded && content && (
+          <button type="button" onClick={handleCopy} title="Copy reasoning text" aria-label="Copy reasoning text"
+            className="grid size-6 shrink-0 place-items-center rounded text-muted-foreground hover:bg-muted hover:text-foreground">
             {copied ? <Check className="size-3 text-status-success" /> : <Copy className="size-3" />}
-          </EventLineAction>
-        ) : undefined
-      }
-    >
-      {content ? (
-        <div className="relative my-1 border-l-2 border-border/80 pl-3 py-0.5">
-          {/* 13px and muted: a thought is the agent talking to itself, so it reads a step quieter than the reply (14-15px, full foreground). */}
-          <div className="text-[13px] leading-[1.65] text-foreground-muted selection:bg-primary/20 space-y-2 [&_p]:text-foreground-muted [&_li]:text-foreground-muted [&_h1]:text-xs [&_h1]:font-semibold [&_h1]:text-foreground [&_h1]:mt-2.5 [&_h1]:mb-1 [&_h2]:text-xs [&_h2]:font-semibold [&_h2]:text-foreground [&_h2]:mt-2 [&_h2]:mb-1 [&_h3]:text-xs [&_h3]:font-medium [&_h3]:text-foreground/90 [&_h3]:mt-1.5 [&_h3]:mb-0.5 [&_strong]:font-semibold [&_strong]:text-foreground [&_p]:my-1.5 [&_ul]:list-disc [&_ul]:pl-4 [&_ul]:space-y-0.5 [&_ol]:list-decimal [&_ol]:pl-4 [&_ol]:space-y-0.5 [&_li]:my-0.5 [&_code]:text-3xs [&_code]:font-mono [&_code]:px-1 [&_code]:py-0.5 [&_code]:rounded [&_code]:bg-surface2 [&_code]:border [&_code]:border-border/60 [&_code]:text-foreground [&_pre]:text-xs [&_pre]:my-2 [&_pre]:p-2.5 [&_pre]:rounded-lg [&_pre]:bg-surface2/90 [&_pre]:border [&_pre]:border-border/60 [&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:italic">
-            <MarkdownContent content={content} />
-            {isStreaming && (
-              <span className="inline-block w-1.5 h-3.5 bg-primary/70 animate-pulse ml-1 translate-y-0.5" />
-            )}
+          </button>
+        )}
+      </div>
+      <AgentDisclosure id={contentId} open={expanded}>
+        {expanded && (
+          <div className="ml-2 max-h-72 overflow-y-auto overscroll-contain border-l border-border py-0.5 pl-3.5 pr-2">
+            <div className="text-[13px] leading-[1.65] text-foreground-muted selection:bg-primary/20 space-y-2 [&_p]:text-foreground-muted [&_li]:text-foreground-muted [&_h1]:text-xs [&_h1]:font-semibold [&_h1]:text-foreground [&_h1]:mt-2.5 [&_h1]:mb-1 [&_h2]:text-xs [&_h2]:font-semibold [&_h2]:text-foreground [&_h2]:mt-2 [&_h2]:mb-1 [&_h3]:text-xs [&_h3]:font-medium [&_h3]:text-foreground/90 [&_h3]:mt-1.5 [&_h3]:mb-0.5 [&_strong]:font-semibold [&_strong]:text-foreground [&_p]:my-1.5 [&_ul]:list-disc [&_ul]:pl-4 [&_ul]:space-y-0.5 [&_ol]:list-decimal [&_ol]:pl-4 [&_ol]:space-y-0.5 [&_li]:my-0.5 [&_code]:text-3xs [&_code]:font-mono [&_code]:px-1 [&_code]:py-0.5 [&_code]:rounded [&_code]:bg-surface2 [&_code]:border [&_code]:border-border/60 [&_code]:text-foreground [&_pre]:text-xs [&_pre]:my-2 [&_pre]:p-2.5 [&_pre]:rounded-lg [&_pre]:bg-surface2/90 [&_pre]:border [&_pre]:border-border/60 [&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:italic">
+              <MarkdownContent content={content} />
+              {isStreaming && (
+                <span className="inline-block w-1.5 h-3.5 bg-primary/70 motion-safe:animate-pulse ml-1 translate-y-0.5" />
+              )}
+            </div>
           </div>
-        </div>
-      ) : (
-        <div className="py-1 text-xs text-foreground-extra-muted flex items-center gap-1.5 font-mono">
-          <ThinkingShimmer duration={1.5} className="text-primary/90 text-xs">
-            Generating reasoning stream…
-          </ThinkingShimmer>
-        </div>
-      )}
-    </EventLine>
+        )}
+      </AgentDisclosure>
+    </div>
   );
 }

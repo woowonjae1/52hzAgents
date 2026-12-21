@@ -1,5 +1,7 @@
 import {
   Check,
+  ChevronRight,
+  Copy,
   Circle,
   FileText,
   Globe2,
@@ -12,7 +14,8 @@ import {
   Wrench,
 } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useState, type KeyboardEvent } from "react";
+import { copyWithToast } from "@/lib/desktop";
+import { useState } from "react";
 import { EASE_OUT, SPRING_LAYOUT } from "@/lib/ease";
 import { cn } from "@/lib/utils";
 import type {
@@ -168,6 +171,7 @@ function SearchRow({ item }: { item: AgentActivitySearch }) {
 }
 
 function ActionIcon({ action }: { action: string }) {
+  if (action === "search") return <Search className="size-4" />;
   if (action === "read") return <FileText className="size-4" />;
   if (action === "edit" || action === "write") {
     return <PencilLine className="size-4" />;
@@ -176,79 +180,60 @@ function ActionIcon({ action }: { action: string }) {
   return <Wrench className="size-4" />;
 }
 
-function ToolRow({ item }: { item: AgentActivityTool }) {
-  const [open, setOpen] = useState(false);
+export function ToolRow({ item, defaultOpen = false }: { item: AgentActivityTool; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(defaultOpen);
   const action = item.action.charAt(0).toUpperCase() + item.action.slice(1);
   const failed = item.status === "failed" || item.status === "blocked";
+  const target = typeof item.target === "string" ? item.target : "";
+  const copyValue = item.copyValue;
+  const file = ["read", "edit", "write"].includes(item.action);
+  const split = file ? Math.max(target.lastIndexOf("/"), target.lastIndexOf("\\")) + 1 : 0;
   const expandable = item.detail != null;
-  const toggle = () => setOpen((value) => !value);
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      toggle();
-    }
-  };
-
-  const row = (
-    <div
-      {...(expandable
-        ? {
-            role: "button",
-            tabIndex: 0,
-            "aria-expanded": open,
-            onClick: toggle,
-            onKeyDown,
-          }
-        : {})}
-      className={cn(
-        "flex min-h-8 min-w-0 items-center gap-2.5 rounded-md px-1.5 py-0.5 leading-5",
-        expandable &&
-          "cursor-pointer outline-none transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring",
-      )}
-    >
-      <span
-        aria-hidden="true"
-        className="grid size-4 shrink-0 place-items-center text-muted-foreground/70"
-      >
-        <ActionIcon action={item.action} />
-      </span>
-      <span
-        className={cn(
-          "shrink-0 font-medium",
-          failed ? "text-status-danger" : "text-foreground/90",
-        )}
-      >
-        {action}
-      </span>
-      <span className="min-w-0 flex-1 truncate rounded-lg bg-muted/80 px-2.5 py-1 font-mono text-xs text-muted-foreground/70">
-        {item.target}
-      </span>
-      {failed ? (
-        <span className="shrink-0 text-xs text-status-danger">
-          {item.status === "blocked" ? "blocked" : "failed"}
-        </span>
-      ) : null}
-      {item.status === "running" ? (
-        <span className="event-running shrink-0 text-xs">running</span>
-      ) : null}
-      {typeof item.additions === "number" || typeof item.deletions === "number" ? (
-        <span className="flex shrink-0 items-center gap-2 font-mono tabular-nums">
-          {typeof item.additions === "number" ? (
-            <span className="text-emerald-500">+{item.additions}</span>
-          ) : null}
-          {typeof item.deletions === "number" ? (
-            <span className="text-rose-500">−{item.deletions}</span>
-          ) : null}
-        </span>
-      ) : null}
-    </div>
-  );
-
-  if (!expandable) return row;
+  const Row = expandable ? "button" : "div";
   return (
-    <div>
-      {row}
-      {open ? <div className="mb-1 ml-7 mt-0.5 min-w-0">{item.detail}</div> : null}
+    <div className="group/tool min-w-0">
+      <div className="flex min-w-0 items-center gap-1">
+        <Row
+          {...(expandable ? { type: "button" as const, "aria-expanded": open, onClick: () => setOpen(!open) } : {})}
+          className={cn(
+            "flex min-h-7 min-w-0 items-center gap-2 rounded-md text-left text-[13px] text-muted-foreground",
+            expandable && "cursor-pointer outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+          )}
+        >
+          <span aria-hidden className={cn("grid size-4 shrink-0 place-items-center [&>svg]:size-3.5",
+            failed && "text-status-danger", item.status === "running" && "text-primary motion-safe:animate-pulse")}>
+            <ActionIcon action={item.action} />
+          </span>
+          <span className="max-w-36 shrink-0 truncate font-medium">{action}</span>
+          {item.target ? (
+            <span title={target || undefined} className="flex min-w-0 select-text font-mono text-xs text-foreground/90">
+              {split > 0 ? (
+                <>
+                  <span className="truncate text-muted-foreground">{target.slice(0, split)}</span>
+                  <span className="max-w-full shrink-0 truncate">{target.slice(split)}</span>
+                </>
+              ) : <span className="truncate">{item.target}</span>}
+            </span>
+          ) : null}
+          {failed && <span className="shrink-0 text-xs text-status-danger">{item.status}</span>}
+          {item.status === "running" && <span className="sr-only">running</span>}
+          {typeof item.additions === "number" && <span className="text-xs tabular-nums text-status-success">+{item.additions}</span>}
+          {typeof item.deletions === "number" && <span className="text-xs tabular-nums text-status-danger">−{item.deletions}</span>}
+          {expandable && <ChevronRight aria-hidden className={cn("size-3 shrink-0 motion-safe:transition-transform", open && "rotate-90")} />}
+        </Row>
+        {copyValue && (
+          <button
+            type="button"
+            title={file ? "Copy path" : "Copy command"}
+            aria-label={file ? "Copy path" : "Copy command"}
+            onClick={() => void copyWithToast(copyValue, file ? "Path copied" : "Command copied")}
+            className="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground transition-opacity hover:bg-muted hover:text-foreground md:opacity-0 md:group-hover/tool:opacity-100 md:group-focus-within/tool:opacity-100"
+          >
+            <Copy className="size-3" />
+          </button>
+        )}
+      </div>
+      {expandable && open && <div className="ml-2 min-w-0">{item.detail}</div>}
     </div>
   );
 }

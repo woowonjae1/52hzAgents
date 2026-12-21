@@ -41,6 +41,7 @@ export interface StreamingResponseProps {
   /** Overrides the built-in clipboard action. */
   onCopy?: () => void | Promise<void>;
   onRetry?: () => void;
+  extraActions?: ReactNode;
   /** Optional sources shown as a compact footer disclosure after streaming. */
   sources?: CitationItem[];
   sourcesOpen?: boolean;
@@ -94,6 +95,7 @@ export function StreamingResponse({
   copyText,
   onCopy,
   onRetry,
+  extraActions,
   sources = [],
   sourcesOpen,
   defaultSourcesOpen = false,
@@ -202,15 +204,7 @@ export function StreamingResponse({
                   <RotateCcw className="size-3.5" />
                 </ResponseAction>
               ) : null}
-              {/*
-                Helpful / Not helpful removed here too — this is the bar the
-                transcript actually renders, so deleting them from
-                message-actions.tsx alone left them on screen.
-
-                They set local state and nothing read it: not sent, not stored,
-                not used to change what any agent does next. A rating control
-                earns its place once something consumes the rating.
-              */}
+              {extraActions}
               {hasSources ? (
                 <button
                   type="button"

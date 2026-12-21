@@ -151,6 +151,9 @@ test('session workbench links each agent’s execution to its own diff', async (
   await page.goto('/?workspace=default');
   const activity = page.getByRole('region', { name: 'Session activity' });
   const diff = page.getByRole('region', { name: 'Execution diff' });
+  const executionTab = page.getByRole('tab', { name: 'Execution', exact: true });
+  const diffTab = page.getByRole('tab', { name: 'Diff', exact: true });
+  await expect(executionTab).toHaveAttribute('aria-selected', 'true');
   await expect(activity.getByRole('button', { name: 'codex Completed', exact: true })).toBeVisible();
   await expect(activity.getByRole('button', { name: 'opencode Awaiting approval', exact: true })).toBeVisible();
   await expect(activity.getByRole('button', { name: /Edit.*validate\.ts/ })).toBeVisible();
@@ -175,26 +178,34 @@ test('session workbench links each agent’s execution to its own diff', async (
   await activity.getByRole('button', { name: 'codex Completed', exact: true }).click();
   await activity.getByRole('button', { name: 'Open diff for src/validate.ts', exact: true }).click();
   await expect(diff).toContainText('turn-codex output for src/validate.ts');
+  await expect(activity).toBeHidden();
+  await executionTab.click();
+  await expect(activity.getByRole('button', { name: 'codex Completed', exact: true })).toHaveAttribute('aria-pressed', 'true');
   const tool = activity.getByRole('button', { name: /Edit.*validate\.ts/ });
   await expect(tool).toHaveCount(1);
   await tool.click();
   await expect(tool).toHaveAttribute('aria-expanded', 'true');
   await expect(activity.getByText(/"file_path": "src\/validate\.ts"/)).toBeVisible();
   await expect(activity.getByText('Updated the account validation check.', { exact: true })).toBeVisible();
-  await expect(diff).toContainText('turn-codex output for src/validate.ts');
   await tool.click();
+  await diffTab.click();
+  await expect(diff).toContainText('turn-codex output for src/validate.ts');
   await diff.getByRole('tab', { name: 'validate.ts' }).focus();
   await page.keyboard.press('ArrowRight');
   await expect(diff.getByRole('tab', { name: 'validation.md' })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(diff.getByRole('tab', { name: 'validation.md' })).toHaveAttribute('aria-selected', 'true');
   await expect(diff).toContainText('turn-codex output for docs/validation.md');
+  await diff.getByRole('button', { name: 'Execution', exact: true }).click();
   await expect(activity.getByRole('button', { name: 'Open diff for docs/validation.md', exact: true })).toHaveAttribute('aria-pressed', 'true');
 
   await activity.getByRole('button', { name: 'opencode Awaiting approval', exact: true }).click();
   await activity.getByRole('button', { name: 'Open diff for src/validate.ts', exact: true }).click();
   await expect(diff).toContainText('turn-opencode output for src/validate.ts');
+  await page.getByRole('button', { name: '1 awaiting review', exact: true }).click();
   await activity.getByRole('button', { name: 'Awaiting approval', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Previous position', exact: true })).toBeVisible();
+  await diffTab.click();
   await expect(page.getByRole('button', { name: 'Allow once' })).toBeVisible();
   await expect(diff).toContainText('turn-opencode output for src/validate.ts');
 
@@ -206,7 +217,9 @@ test('session workbench links each agent’s execution to its own diff', async (
       },
     }));
   }, channel);
+  await executionTab.click();
   await expect(activity.getByRole('button', { name: 'codex Running', exact: true })).toBeVisible();
+  await diffTab.click();
   await expect(diff).toContainText('turn-opencode output for src/validate.ts');
 
   await expect(page.getByText('Separate task', { exact: true })).toBeVisible();

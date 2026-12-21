@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { AgentAvatar } from '@/components/agents/agent-avatar';
 import { AgentActivity, type AgentActivityItem } from '@/components/agents/agent-activity';
+import { toolActivity } from './tool-activity';
 import { WorkingIndicator } from './working-indicator';
 import { EventLine, EventLineAction, EventLinePre } from '@/components/ai-elements/event-line';
 import { SubagentList } from '@/components/ai-elements/subagent-list';
@@ -50,8 +51,6 @@ import {
   getStepIcon,
   isPlaceholderThinking,
   describeStep,
-  toolAction,
-  prettyToolArgs,
 } from './step-parser';
 import {
   ChatAggregatedToolEntries,
@@ -422,50 +421,7 @@ type StepRun =
    * `chat-messages.tsx` drops it outright.
    */
   | { kind: 'reply'; messages: WorkspaceMessage[] }
-  /**
-   * Tool calls the model issued AT THE SAME TIME, folded into one row.
-   *
-   * A model that asks for four files at once emits four `tool_use` blocks in a
-   * single assistant turn; the adapters flatten those into four separate status
-   * messages, so the transcript printed four rows for what was one decision.
-   * With three agents working, a screen could be most of the way full of tool
-   * lines that all happened in the same instant.
-   *
-   * Concurrency is inferred from arrival time, because that is the only signal
-   * that survives the adapters — none of them mark which blocks shared a turn.
-   * See `PARALLEL_WINDOW_MS`.
-   */
-  | { kind: 'tools'; messages: WorkspaceMessage[] }
   | { kind: 'step'; message: WorkspaceMessage };
-
-/**
- * How close together tool calls must arrive to count as one batch.
- *
- * The adapters emit a turn's tool blocks in a tight `for` loop — consecutive
- * `await sendStatus` calls with nothing between them — so a genuine batch lands
- * inside a few hundred milliseconds even over a slow local socket. A second is
- * comfortably above that and comfortably below the gap left by a tool that
- * actually ran: no real command finishes, gets reported, and is followed by the
- * next request inside a second.
- *
- * Getting this wrong is not symmetrical. Too wide and sequential calls collapse
- * into a batch, which LIES about what the agent did; too narrow and a batch
- * shows as separate rows, which is merely the old behaviour. So it is set to err
- * narrow.
- */
-const PARALLEL_WINDOW_MS = 1000;
-
-function stepTime(msg: WorkspaceMessage): number | null {
-  if (!msg.createdAt) return null;
-  const t = new Date(msg.createdAt).getTime();
-  return Number.isNaN(t) ? null : t;
-}
-
-function isToolCallStep(msg: WorkspaceMessage): boolean {
-  if (isToolCallMessage(msg)) return true;
-  if (msg.messageType === 'thinking' || msg.messageType === 'todos') return false;
-  return parseMessageStep(msg).type === 'tool_call';
-}
 
 /**
  * Fragments of one thought, rejoined cleanly.
@@ -548,7 +504,7 @@ const OPEN_TOOL_STATUSES = new Set(['', 'running', 'pending', 'in_progress']);
 export function resolveToolPairs(steps: WorkspaceMessage[]): WorkspaceMessage[] {
   const keyOf = (m: WorkspaceMessage) => {
     const id = m.metadata?.tool_call_id;
-    return isToolCallMessage(m) && typeof id === 'string' && id ? `${m.senderName}\u0000${id}` : null;
+    return isToolCallMessage(m) && typeof id === 'string' && id ? `${m.senderName}\u0000${m.metadata.turn_id ?? m.metadata.task_id ?? ""}\u0000${id}` : null;
   };
   const statusOf = (m: WorkspaceMessage) => String(m.metadata?.tool_status || '').toLowerCase();
 
@@ -666,51 +622,7 @@ function coalesceThinking(steps: WorkspaceMessage[]): StepRun[] {
     }
   }
 
-  return foldParallelTools(runs);
-}
-
-/**
- * Fold adjacent tool-call steps that arrived together into one `tools` run.
- *
- * Runs as a second pass over the output rather than inside the loop above: the
- * decision needs the PREVIOUS tool call's timestamp, and threading that through
- * the thinking/reply branching made both harder to read than either is alone.
- *
- * A batch of one is left as a plain step. A single tool call is not a batch, and
- * wrapping it in a "1 tool" disclosure would bury the thing it did behind a
- * click.
- */
-function foldParallelTools(runs: StepRun[]): StepRun[] {
-  const out: StepRun[] = [];
-  let batch: WorkspaceMessage[] = [];
-
-  const flush = () => {
-    if (batch.length === 0) return;
-    if (batch.length === 1) out.push({ kind: 'step', message: batch[0] });
-    else out.push({ kind: 'tools', messages: batch });
-    batch = [];
-  };
-
-  for (const run of runs) {
-    if (run.kind !== 'step' || !isToolCallStep(run.message)) {
-      // Anything that is not a tool call ends the batch — a thought or a status
-      // between two calls means the agent did something in between, so they were
-      // not issued together.
-      flush();
-      out.push(run);
-      continue;
-    }
-    const prev = batch[batch.length - 1];
-    const t = stepTime(run.message);
-    const prevT = prev ? stepTime(prev) : null;
-    // An unknown timestamp never joins a batch: guessing would be the one
-    // failure mode that misreports what happened.
-    const together = prev !== undefined && t !== null && prevT !== null && t - prevT <= PARALLEL_WINDOW_MS;
-    if (prev && !together) flush();
-    batch.push(run.message);
-  }
-  flush();
-  return out;
+  return runs;
 }
 
 function isTerminalStatus(step: WorkspaceMessage) {
@@ -817,18 +729,30 @@ const TraceActivity = memo(function TraceActivity({
       items.push(...runsToActivity(runs, { live: live && isLast, prefix: `g${gi}` }));
     });
 
-    const tools = items.filter((it) => it.type === 'tool').length;
+    const calls = items.filter((item) => item.type === 'tool');
+    const failures = calls.filter((call) => call.status === 'failed' || call.status === 'blocked');
+    const actions = new Map<string, number>();
+    for (const { action } of calls) {
+      const unit = action === 'read' ? 'read' : action === 'edit' || action === 'write' ? 'edit'
+        : action === 'run' ? 'command' : action === 'search' ? 'search' : 'tool call';
+      actions.set(unit, (actions.get(unit) ?? 0) + 1);
+    }
+    const overview = Array.from(actions, ([unit, count]) =>
+      count + ' ' + unit + (count === 1 ? '' : unit === 'search' ? 'es' : 's'));
+    if (thoughts) overview.unshift('Reasoning');
     const first = visible[0]?.createdAt;
     return {
       items,
       tail: tail as WorkspaceMessage[] | null,
-      stepCount: tools + thoughts || visible.length,
+      overview: items.every((item) => item.type === 'tool' || item.type === 'text') ? overview.join(' · ') : null,
+      stepCount: items.length,
+      failures: failures.length,
       elapsedMs: runDuration(visible),
       startTime: first ? new Date(first).getTime() : undefined,
     };
   }, [steps, live, multiAgent]);
 
-  const { items, tail, stepCount, elapsedMs, startTime } = model;
+  const { items, tail, overview, stepCount, elapsedMs, startTime, failures } = model;
   if (!live && items.length === 0) return null;
 
   /* The elapsed time only speaks when it has news (see Reasoning). */
@@ -846,11 +770,12 @@ const TraceActivity = memo(function TraceActivity({
         renderWorkingStatus={() => <ActivityIndicator startTime={startTime} />}
         summary={
           <>
-            Worked through {stepCount} step{stepCount === 1 ? '' : 's'}
+            {overview || (stepCount === 1 ? 'Activity' : stepCount + ' steps')}
+            {failures > 0 && <span className="text-status-danger"> · {failures} unsuccessful</span>}
             {elapsed && <span className="font-normal text-muted-foreground/70"> · {elapsed}</span>}
           </>
         }
-        className={items.length > 0 || live ? 'mb-3' : undefined}
+        className="min-w-0"
       />
       {tail && (
         <div className="py-0.5 text-sm leading-relaxed text-foreground">
@@ -906,23 +831,8 @@ function runsToActivity(
         : parseStepContent(message.content);
 
     if (parsed && parsed.type === 'tool_call') {
-      const status = String(message.metadata?.tool_status || '').toLowerCase();
-      items.push({
-        id: key,
-        type: 'tool',
-        action: toolAction(parsed.toolDisplay || 'Tool'),
-        // parseMessageStep appends " · failed" to the summary; the row draws its own badge.
-        target: (parsed.summary || parsed.toolDisplay || 'Tool').replace(/ · failed$/, ''),
-        status:
-          status === 'failed' || status === 'error'
-            ? 'failed'
-            : status === 'blocked'
-            ? 'blocked'
-            : running && OPEN_TOOL_STATUSES.has(status)
-            ? 'running'
-            : 'ok',
-        detail: parsed.args ? <EventLinePre>{prettyToolArgs(parsed.args)}</EventLinePre> : undefined,
-      });
+      const status = String(message.metadata.tool_status ?? message.metadata.status ?? '').toLowerCase();
+      items.push(toolActivity(key, parsed, message, running && OPEN_TOOL_STATUSES.has(status)));
       return;
     }
     if (message.messageType === 'thinking' && message.content?.trim()) {
@@ -936,37 +846,6 @@ function runsToActivity(
     const isEdge = i === runs.length - 1;
     if (run.kind === 'thinking' || run.kind === 'reply') {
       pushText(`${prefix}-${run.kind}-${run.messages[0]?.messageId || i}`, joinThoughts(run.messages));
-    } else if (run.kind === 'tools') {
-      const toolEntries: AggregatedToolEntry[] = run.messages.map((m, j) => {
-        const parsed = parseMessageStep(m);
-        const status = String(m.metadata?.tool_status || 'ok');
-        return {
-          summary: (parsed.summary || parsed.toolDisplay || 'Tool').replace(/ · failed$/, ''),
-          status,
-          expansionKey: `${m.messageId || 'tool'}-${i}-${j}`,
-          toolName: parsed.toolDisplay || parsed.tool,
-          actionType: toolAction(parsed.toolDisplay || 'Tool'),
-          detail: parsed.args ? <EventLinePre>{prettyToolArgs(parsed.args)}</EventLinePre> : undefined,
-        };
-      });
-
-      const firstParsed = parseMessageStep(run.messages[0]);
-      const toolLabel = firstParsed.toolDisplay || 'Action';
-      const count = run.messages.length;
-
-      items.push({
-        id: `${prefix}-batch-${i}`,
-        type: 'custom',
-        node: (
-          <div className="py-1">
-            <ChatAggregatedToolEntries
-              entries={toolEntries}
-              label={toolLabel}
-              unitLabel={`${count} operation${count > 1 ? 's' : ''}`}
-            />
-          </div>
-        ),
-      });
     } else {
       pushStep(run.message, `${prefix}-${run.message.messageId || 'step'}-${i}`, live && isEdge);
     }
@@ -998,7 +877,7 @@ export const IntermediateSteps = memo(function IntermediateSteps({ steps, agents
       <AgentAvatar
         name={primarySender}
         agentType={primaryAgent?.agentType}
-        size={28}
+        size={21}
         className="mt-0.5 shrink-0"
       />
       <div className="min-w-0 flex-1 py-0.5 space-y-1.5">

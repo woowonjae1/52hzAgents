@@ -20,7 +20,10 @@ import {
   FileText,
   Circle,
   ChevronDown,
+  MoreHorizontal,
 } from 'lucide-react';
+import { ProjectList } from '@/components/layout/project-list';
+import { COMMAND_PALETTE_EVENT } from '@/components/layout/command-palette';
 import { useWorkspace, isDraftSessionId } from '@/lib/workspace-context';
 import { useLayout } from '@/components/layout/layout-context';
 import { useGitStatus } from '@/lib/use-git-status';
@@ -31,6 +34,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { BadgeDot } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input, InputWrapper } from '@/components/ui/input';
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
 import { Kbd } from '@/components/ui/kbd';
 import { ThemeToggle } from '@/components/motion/theme-toggle';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -120,7 +124,6 @@ export function WorkbenchSidebarContent() {
     renameSession,
     updateSession,
     activeProjectDir,
-    setActiveProjectDir,
   } = useWorkspace();
 
   const {
@@ -142,6 +145,7 @@ export function WorkbenchSidebarContent() {
   const gitDeletions = gitStatus?.deletions;
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [sessionFilter, setSessionFilter] = useState<'all' | 'running' | 'review'>('all');
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; title: string } | null>(null);
@@ -154,8 +158,7 @@ export function WorkbenchSidebarContent() {
     setPinnedIds(loadPinnedSessionIds());
   }, []);
 
-  const togglePinSession = useCallback((sessionId: string, e: React.MouseEvent) => {
-    e.stopPropagation();
+  const togglePinSession = useCallback((sessionId: string) => {
     setPinnedIds((prev) => {
       const next = new Set(prev);
       if (next.has(sessionId)) {
@@ -300,12 +303,22 @@ export function WorkbenchSidebarContent() {
     const linesRemoved = isCurrentSession && gitDiffCount > 0 ? gitDeletions : undefined;
     const hasChanges = filesChanged !== undefined && filesChanged > 0;
     const elapsed = formatRelativeElapsed(session.lastEventAt || session.createdAt);
-    const showSecondRow = hasChanges || isPinned || Boolean(session.workingDir);
+    const showSecondRow = hasChanges || (!activeProjectDir && Boolean(session.workingDir));
 
     return (
       <div
         key={session.sessionId}
         data-session-summary={session.sessionId}
+        tabIndex={isEditing ? -1 : 0}
+        aria-current={isSelected ? 'page' : undefined}
+        aria-label={title}
+        role="group"
+        onKeyDown={(event) => {
+          if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
+            event.preventDefault();
+            event.currentTarget.click();
+          }
+        }}
         onClick={() => {
           if (isEditing) return;
           setCurrentSessionId(session.sessionId);
@@ -313,27 +326,14 @@ export function WorkbenchSidebarContent() {
           if (isMobile) openMobileDetail();
         }}
         className={cn(
-          'group relative overflow-hidden rounded-md border transition-colors cursor-pointer select-none',
+          'group relative overflow-hidden rounded-md border transition-colors cursor-pointer select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
           isSelected
-            ? 'border-selection-border bg-selection text-foreground'
+            ? 'border-border bg-background text-foreground'
             : 'border-transparent text-foreground-muted hover:bg-surface-sidebar-hover hover:text-foreground'
         )}
       >
-        <div className="flex w-full flex-col text-left px-2.5 py-1.5">
-          {/* Primary Row: Status Indicator + Title */}
-          <div
-            className="flex items-center gap-2 overflow-hidden whitespace-nowrap pr-12"
-            style={
-              !isEditing
-                ? {
-                    maskImage:
-                      'linear-gradient(to right, black calc(100% - 18px), transparent 100%)',
-                    WebkitMaskImage:
-                      'linear-gradient(to right, black calc(100% - 18px), transparent 100%)',
-                  }
-                : undefined
-            }
-          >
+        <div className="flex w-full flex-col text-left px-2.5 py-2">
+          <div className={cn('flex min-w-0 items-center gap-2', !isEditing && 'pr-6')}>
             <span className="inline-flex size-3.5 items-center justify-center shrink-0">
               {hasPendingApproval ? (
                 <Hand className="size-3.5 text-status-warning" />
@@ -369,9 +369,10 @@ export function WorkbenchSidebarContent() {
               />
             ) : (
               <span
+                title={title}
                 className={cn(
-                  'min-w-0 flex-1 text-xs tracking-tight truncate',
-                  isSelected ? 'font-semibold text-foreground' : 'font-normal'
+                  'min-w-0 flex-1 text-[13px] tracking-tight truncate',
+                  isSelected ? 'font-medium text-foreground' : 'font-normal'
                 )}
               >
                 {title}
@@ -410,48 +411,33 @@ export function WorkbenchSidebarContent() {
           )}
         </div>
 
-        {/* Right-side hover action buttons (Pin, Rename, Delete) */}
         {!isEditing && (
-          <div className="opacity-0 group-hover:opacity-100 absolute right-1 top-1.5 flex items-center gap-0.5 shrink-0 transition-opacity bg-surface2/95 backdrop-blur-xs px-1 py-0.5 rounded-md shadow-2xs">
-            <Hint label={isPinned ? 'Unpin session' : 'Pin session'}>
-              <button
-                type="button"
-                onClick={(e) => togglePinSession(session.sessionId, e)}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button type="button" aria-label={'Actions for ' + title} onClick={(event) => event.stopPropagation()}
                 className={cn(
-                  'p-1 rounded hover:bg-surface3 transition-colors cursor-pointer',
-                  isPinned ? 'text-brand' : 'text-foreground-extra-muted hover:text-foreground'
-                )}
-                aria-label={isPinned ? 'Unpin session' : 'Pin session'}
-              >
-                <Pin className="size-3" />
+                  'absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-muted',
+                  !isSelected && 'opacity-0 focus-visible:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100 [@media(pointer:coarse)]:opacity-100',
+                )}>
+                <MoreHorizontal aria-hidden className="size-4" />
               </button>
-            </Hint>
-            <Hint label="Rename">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setEditingSessionId(session.sessionId);
-                  setEditingTitle(title);
-                }}
-                className="p-1 rounded hover:bg-surface3 text-foreground-extra-muted hover:text-foreground transition-colors cursor-pointer"
-              >
-                <SquarePen className="size-3" />
-              </button>
-            </Hint>
-            <Hint label="Delete">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setDeleteTarget({ id: session.sessionId, title });
-                }}
-                className="p-1 rounded hover:bg-destructive/15 text-foreground-extra-muted hover:text-destructive transition-colors cursor-pointer"
-              >
-                <Trash2 className="size-3" />
-              </button>
-            </Hint>
-          </div>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" sideOffset={2} collisionPadding={8} className="w-40" onClick={(event) => event.stopPropagation()}>
+              <DropdownMenuItem onSelect={() => togglePinSession(session.sessionId)}>
+                <Pin /> {isPinned ? 'Unpin session' : 'Pin session'}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => {
+                setEditingSessionId(session.sessionId);
+                setEditingTitle(title);
+              }}>
+                <SquarePen /> Rename
+              </DropdownMenuItem>
+              <DropdownMenuSeparator className="mx-0" />
+              <DropdownMenuItem variant="destructive" onSelect={() => setDeleteTarget({ id: session.sessionId, title })}>
+                <Trash2 /> Delete
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         )}
       </div>
     );
@@ -470,7 +456,7 @@ export function WorkbenchSidebarContent() {
         <button
           type="button"
           onClick={() => toggleSection(key)}
-          className="group w-full flex items-center justify-between px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-foreground-extra-muted hover:text-foreground transition-colors cursor-pointer"
+          className="group w-full flex items-center justify-between px-2 py-0.5 text-xs font-medium text-foreground-extra-muted hover:text-foreground transition-colors cursor-pointer"
         >
           <span className="flex items-center gap-1.5">
             <span>{label}</span>
@@ -492,13 +478,12 @@ export function WorkbenchSidebarContent() {
     <div className="flex flex-col h-full min-h-0 bg-surface-sidebar select-none">
       {/* ── Top Controls: New Task & Primary Destinations ── */}
       <div className="p-2.5 pb-1 space-y-2 shrink-0">
-        {/* Claude Desktop / cdesktop "+ New Session" Button */}
         <Button
           type="button"
           variant="outline"
           size="sm"
           onClick={() => void openNewThread()}
-          className="h-8 w-full justify-between gap-2 border-border-chrome bg-surface0 px-2.5 font-medium shadow-none hover:bg-surface-sidebar-hover"
+          className="h-8 w-full justify-between gap-2 border-input bg-background px-2.5 text-[13px] font-medium"
         >
           <span className="flex items-center gap-2">
             <Plus className="size-3.5 shrink-0 text-selection-foreground" />
@@ -507,34 +492,8 @@ export function WorkbenchSidebarContent() {
           <Kbd className="h-4 min-w-4 px-1">C</Kbd>
         </Button>
 
-        {/* Primary Workbench Destination: Agent Team */}
-        <nav aria-label="Workbench destinations" className="space-y-0.5 pt-1">
-          <button
-            type="button"
-            onClick={() => {
-              setViewMode('home');
-              if (isMobile) openMobileDetail();
-            }}
-            className={cn(
-              'group flex w-full cursor-pointer items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
-              viewMode === 'home'
-                ? 'border-selection-border bg-selection text-foreground'
-                : 'border-transparent text-foreground-muted hover:bg-surface-sidebar-hover hover:text-foreground'
-            )}
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              <Bot className="size-3.5 text-foreground-muted group-hover:text-foreground shrink-0 transition-colors" />
-              <span className="truncate">Agent Team</span>
-            </div>
-            <span className="inline-flex items-center gap-1 font-mono text-3xs font-medium tabular-nums text-foreground-muted">
-              <BadgeDot aria-hidden className={onlineAgentsCount > 0 ? 'text-status-success' : 'text-foreground-extra-muted opacity-45'} />
-              <span>{onlineAgentsCount} online</span>
-            </span>
-          </button>
-        </nav>
-
         {/* Search Input Box */}
-        <InputWrapper variant="sm" className="gap-1.5 border-border bg-surface0 px-2 shadow-none">
+        {!activeProjectDir && <InputWrapper variant="sm" className="gap-1.5 border-transparent bg-surface-sidebar-hover px-2 shadow-none">
           <Search aria-hidden className="size-3.5" />
           <Input
             type="text"
@@ -557,38 +516,39 @@ export function WorkbenchSidebarContent() {
               <X className="size-3" />
             </Button>
           )}
-        </InputWrapper>
+        </InputWrapper>}
       </div>
 
-      {/* ── Scrollable cdesktop-style Sessions Feed ── */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-2 py-2 space-y-3.5 no-scrollbar">
-        {/* Active Project Scope Pill */}
-        {activeProjectDir && (
-          <div className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-surface2/80 border border-border/60 text-2xs select-none">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <FolderGit2 className="size-3 text-primary shrink-0" />
-              <span className="font-semibold text-foreground truncate max-w-[130px]">
-                {basename(activeProjectDir)}
-              </span>
-              <span className="text-3xs font-mono text-muted-foreground">({validSessions.length})</span>
+      <ProjectList />
+      <div hidden={Boolean(activeProjectDir)} className="mx-2.5 mt-3 shrink-0 flex flex-wrap items-center gap-0.5 border-t border-border pt-2 pb-1" role="group" aria-label="Filter sessions">
+        {([
+          ['all', 'All', 0],
+          ['running', 'Running', grouped.running.length],
+          ['review', 'Review', grouped.needsAttention.length],
+        ] as const).map(([id, label, count]) => (
+          <Button key={id} type="button" variant="ghost" size="sm" aria-pressed={sessionFilter === id}
+            onClick={() => setSessionFilter(id)} className={cn('h-6 px-1.5', sessionFilter === id && 'bg-surface-sidebar-active text-foreground')}>
+            {label}
+            {count > 0 && <span className="text-[11px] tabular-nums text-muted-foreground">{count}</span>}
+          </Button>
+        ))}
+      </div>
+      <div aria-label={activeProjectDir ? undefined : "Sessions"} className="min-h-0 flex-1 overflow-y-auto px-2.5 pb-2 pt-2 no-scrollbar">
+        {!activeProjectDir && <div className="space-y-3">
+        {sessionFilter !== 'all' ? (
+          (sessionFilter === 'review' ? grouped.needsAttention : grouped.running).length ? (
+            <div className="space-y-0.5">
+              {(sessionFilter === 'review' ? grouped.needsAttention : grouped.running).map(renderSessionItem)}
             </div>
-            <Hint label="Clear project filter (show all sessions)">
-              <button
-                type="button"
-                onClick={() => setActiveProjectDir(null)}
-                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-foreground-extra-muted hover:text-foreground hover:bg-surface3 transition-colors cursor-pointer"
-              >
-                <span className="text-3xs font-mono">All</span>
-                <X className="size-2.5" />
-              </button>
-            </Hint>
-          </div>
-        )}
-
-        {validSessions.length === 0 ? (
-          <div className="py-8 text-center text-xs text-foreground-extra-muted">
-            No active sessions yet.
-          </div>
+          ) : (
+            <p className="px-2 py-3 text-xs text-muted-foreground">
+              {sessionFilter === 'review' ? 'No sessions awaiting review.' : 'No sessions running.'}
+            </p>
+          )
+        ) : Object.values(grouped).every((items) => items.length === 0) ? (
+          <p className="px-2 py-3 text-xs text-muted-foreground">
+            {searchQuery.trim() ? 'No matching sessions.' : 'No active sessions yet.'}
+          </p>
         ) : (
           <>
             {renderSection(
@@ -612,41 +572,47 @@ export function WorkbenchSidebarContent() {
             {renderSection('older', 'Older', grouped.older)}
           </>
         )}
+        </div>}
       </div>
 
-      {/* ── Bottom Status & Settings Bar (Mobile only: on desktop, DesktopAppBar is authoritative system dock) ── */}
-      <div className="md:hidden shrink-0 px-3 py-2 bg-transparent flex items-center justify-between border-t border-border/60">
-        <button
-          type="button"
-          onClick={openSettings}
-          className={cn(
-            'flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer',
-            viewMode === 'settings'
-              ? 'bg-surface2 text-foreground font-semibold'
-              : 'text-foreground-muted hover:text-foreground hover:bg-surface2/60'
-          )}
-        >
-          <Settings className="size-3.5 text-foreground-muted" />
-          <span>Settings</span>
-        </button>
-
-        <div className="flex items-center gap-2">
-          <Hint label="Workspace agent runtime status">
-            <div className="flex items-center gap-1.5 text-3xs font-medium text-foreground-extra-muted px-1.5 py-0.5 rounded-full bg-surface2/50 border border-border/40 select-none">
-              <span className="size-1.5 rounded-full bg-status-success animate-pulse" />
-              <span>Ready</span>
+      <div className="shrink-0 border-t border-border py-2">
+        <nav aria-label="Workbench destinations" className="px-2.5 pb-1">
+          <button
+            type="button"
+            onClick={() => {
+              setViewMode('home');
+              if (isMobile) openMobileDetail();
+            }}
+            className={cn(
+              'group flex w-full cursor-pointer items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+              viewMode === 'home'
+                ? 'border-border bg-background text-foreground'
+                : 'border-transparent text-foreground-muted hover:bg-surface-sidebar-hover hover:text-foreground'
+            )}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <Bot className="size-3.5 text-foreground-muted group-hover:text-foreground shrink-0 transition-colors" />
+              <span className="truncate">Agent Team</span>
             </div>
-          </Hint>
+            <span className="inline-flex items-center gap-1 font-mono text-3xs font-medium tabular-nums text-foreground-muted">
+              <BadgeDot aria-hidden className={onlineAgentsCount > 0 ? 'text-status-success' : 'text-foreground-extra-muted opacity-45'} />
+              <span>{onlineAgentsCount} online</span>
+            </span>
+          </button>
+        </nav>
 
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <ThemeToggle
-                className="size-7 rounded-lg text-foreground-extra-muted hover:text-foreground hover:bg-surface2/60 transition-colors"
-                iconClassName="size-3.5"
-              />
-            </TooltipTrigger>
-            <TooltipContent side="top">Toggle Theme</TooltipContent>
-          </Tooltip>
+        <div className="flex items-center gap-1 px-3 text-muted-foreground">
+          <button aria-label="Workspace Settings" onClick={openSettings}
+            className="flex flex-1 items-center gap-2 rounded-lg px-2 py-2 text-[13px] hover:bg-surface-sidebar-hover">
+            <Settings className="size-4" /> Settings
+          </button>
+          <Hint label="Command palette">
+            <button aria-label="Command Palette (Ctrl+K)" className="rounded-md p-2 hover:bg-surface-sidebar-hover"
+              onClick={() => window.dispatchEvent(new Event(COMMAND_PALETTE_EVENT))}>
+              <Search className="size-4" />
+            </button>
+          </Hint>
+          <ThemeToggle className="size-8 rounded-md hover:bg-surface-sidebar-hover" iconClassName="size-4" />
         </div>
       </div>
 

@@ -273,6 +273,7 @@ type AgentTurnChange struct {
 	BaseCommit     string `gorm:"type:text" json:"base_commit"`
 	Baseline       []byte `gorm:"type:jsonb" json:"-"`
 	BaselineVerify []byte `gorm:"type:jsonb" json:"-"`
+	ResultSnapshot []byte `gorm:"type:jsonb" json:"-"`
 	Changes        []byte `gorm:"type:jsonb" json:"-"`
 	Additions      int    `gorm:"type:integer;not null;default:0" json:"additions"`
 	Deletions      int    `gorm:"type:integer;not null;default:0" json:"deletions"`

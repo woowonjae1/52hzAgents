@@ -363,7 +363,11 @@ func ListEvents(c *gin.Context) {
 	}
 	events := make([]gin.H, 0, len(records))
 	for _, record := range records {
-		events = append(events, eventResponse(record))
+		if targetAgent == "" {
+			events = append(events, eventResponse(record))
+		} else if event := targetedEvent(record, targetAgent); event != nil {
+			events = append(events, event)
+		}
 	}
 	var oldestID, newestID interface{}
 	if len(records) > 0 {

@@ -807,7 +807,6 @@ func TestDrainDirQueueEnrichesPromptWithTriggerContext(t *testing.T) {
 	}
 }
 
-
 func TestWorktreeBatchLanesAreNotQueuedOnTheProjectFolder(t *testing.T) {
 	// Every lane of a worktree batch has its own checkout. Queueing the second
 	// lane behind the first on the shared project folder used to re-wake it
@@ -845,5 +844,36 @@ func TestWorktreeBatchLanesAreNotQueuedOnTheProjectFolder(t *testing.T) {
 	recordTurnChanges(ws2.ID, shared, "event-shared")
 	if shared.Metadata["queued_agents"] == nil {
 		t.Fatal("a shared-folder batch must keep the directory queue")
+	}
+}
+
+func TestFinishedTurnDiffDoesNotIncludeLaterEdits(t *testing.T) {
+	ws, ch, dir := setupTurnDB(t)
+	openAgentTurn(ws.ID, &ch, "first", "a", "e1")
+	writeRepoFile(t, dir, "app.go", "first edit\n")
+	first := closeAgentTurn(ws.ID, &ch, "first")
+	openAgentTurn(ws.ID, &ch, "second", "b", "e2")
+	writeRepoFile(t, dir, "app.go", "first edit\nlater edit\n")
+	second := closeAgentTurn(ws.ID, &ch, "second")
+	if first == nil || second == nil || second.Additions != 1 || second.Deletions != 0 {
+		t.Fatal("unexpected additional changes")
+	}
+	router := gin.New()
+	router.GET("/diff", GetGitDiff)
+	router.POST("/rollback", RollbackTurnChanges)
+	res := httptest.NewRecorder()
+	reqDiff := httptest.NewRequest("GET", "/diff?network="+ws.ID+"&path=app.go&turn_id="+first.ID, nil)
+	reqDiff.Header.Set("X-Workspace-Token", "token")
+	router.ServeHTTP(res, reqDiff)
+	if res.Code != 200 || !strings.Contains(res.Body.String(), "first edit") || strings.Contains(res.Body.String(), "later edit") {
+		t.Fatal(res.Body.String())
+	}
+	res = httptest.NewRecorder()
+	req := httptest.NewRequest("POST", "/rollback?network="+ws.ID, strings.NewReader(`{"turn_id":"`+first.ID+`"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Workspace-Token", "token")
+	router.ServeHTTP(res, req)
+	if res.Code != http.StatusConflict {
+		t.Fatal(res.Code, res.Body.String())
 	}
 }

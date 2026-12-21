@@ -15,11 +15,14 @@ export function getProjectInstructions(dir: string): string {
   }
 }
 
-export function saveProjectInstructions(dir: string, instructions: string): void {
-  if (!dir || typeof window === 'undefined') return;
+export function saveProjectInstructions(dir: string, instructions: string): boolean {
+  if (!dir || typeof window === 'undefined') return false;
   try {
     localStorage.setItem(`${STORAGE_PREFIX}${encodeURIComponent(dir)}`, instructions);
-  } catch {}
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export interface InstructionTemplate {

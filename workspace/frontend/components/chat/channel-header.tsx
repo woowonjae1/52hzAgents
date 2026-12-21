@@ -1,6 +1,5 @@
 'use client';
 
-import * as React from 'react';
 import { useState, useRef, useEffect } from 'react';
 import {
   MessageSquare,
@@ -8,28 +7,23 @@ import {
   FolderGit2,
   PanelRight,
   MoreHorizontal,
-  Filter,
   Download,
-  Users,
   GitFork,
-  SlidersHorizontal,
+  X,
+  Search,
+  SquarePen,
+  ChevronRight,
+  CircleAlert,
 } from 'lucide-react';
-import { useLayout } from '@/components/layout/layout-context';
+import { SessionAgentSettings } from './session-agent-settings';
 import { Hint } from '@/components/ui/hint';
 import { GitChip } from '@/components/git/git-chip';
 import {
   DropdownMenu,
   DropdownMenuTrigger,
   DropdownMenuContent,
-  DropdownMenuCheckboxItem,
   DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
   DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
 } from '@/components/ui/dropdown-menu';
 import { headerIconButtonClass } from '@/components/headers/header-chip';
 import { stripTitleMentions } from '@/lib/thread-title';
@@ -48,24 +42,24 @@ function basename(pathStr: string): string {
 
 export interface ChannelHeaderProps {
   currentSession: WorkspaceSession | null | undefined;
+  onCloseTask?: () => void;
   currentSessionId: string | null;
   isDM: boolean;
   agents: WorkspaceAgent[];
   activeHeaderAgents: string[];
-  sessionParticipants: string[];
   workingHere: string[];
   currentSessionWorkingDir?: string | null;
   gitChannelId: string | null;
   gitStatus: GitStatus | null;
   refreshGit: () => Promise<void>;
   isStudioOpen: boolean;
+  executionActive: boolean;
+  attentionCount: number;
+  onOpenActivity: () => void;
   filterOpen: boolean;
   filterActive: boolean;
   exporting: boolean;
   onRenameSession: (title: string) => Promise<void>;
-  onParticipantChange: (agentName: string, included: boolean) => void;
-  onLeaderChange: (agentName: string) => void;
-  onOrchestrationChange: (mode: string) => void;
   onResumeSession: () => void;
   onToggleFilter: () => void;
   onToggleStudio: () => void;
@@ -75,24 +69,24 @@ export interface ChannelHeaderProps {
 
 export function ChannelHeader({
   currentSession,
+  onCloseTask,
   currentSessionId,
   isDM,
   agents,
   activeHeaderAgents,
-  sessionParticipants,
   workingHere,
   currentSessionWorkingDir,
   gitChannelId,
   gitStatus,
   refreshGit,
   isStudioOpen,
+  executionActive,
+  attentionCount,
+  onOpenActivity,
   filterOpen,
   filterActive,
   exporting,
   onRenameSession,
-  onParticipantChange,
-  onLeaderChange,
-  onOrchestrationChange,
   onResumeSession,
   onToggleFilter,
   onToggleStudio,
@@ -101,9 +95,11 @@ export function ChannelHeader({
 }: ChannelHeaderProps) {
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState('');
+  const cancelRename = useRef(false);
+  const renameFromMenu = useRef(false);
+  const restoreTitleFocus = useRef(false);
+  const titleButtonRef = useRef<HTMLButtonElement>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
-  const { openAgentConnect } = useLayout();
-  const agentCount = sessionParticipants.length || agents.length;
 
   const startEditingTitle = () => {
     if (isDM) return;
@@ -115,205 +111,176 @@ export function ChannelHeader({
     if (editingTitle) {
       titleInputRef.current?.focus();
       titleInputRef.current?.select();
+    } else if (restoreTitleFocus.current) {
+      restoreTitleFocus.current = false;
+      titleButtonRef.current?.focus();
     }
   }, [editingTitle]);
 
   const commitTitle = async () => {
     setEditingTitle(false);
+    if (cancelRename.current) {
+      cancelRename.current = false;
+      return;
+    }
     const trimmed = titleDraft.trim();
     if (!trimmed || trimmed === (currentSession?.title || '')) return;
     await onRenameSession(trimmed);
   };
 
-  return (
-    <div className="app-header app-header-fade sticky top-0 z-10 px-3.5">
-      <div className="flex flex-1 items-center gap-2 lg:gap-3 min-w-0">
-        <SidebarExpandButton />
-        {isDM ? (
-          <h2 className="text-sm font-bold tracking-tight truncate flex items-center gap-2 text-foreground">
-            <MessageSquare className="size-4 text-muted-foreground" />
-            <span>{currentSessionId!.slice(3).split(',').map(stripAddressPrefix).join(' · ')}</span>
-            <span className="text-3xs px-2 py-0.5 rounded-full bg-surface3/80 text-muted-foreground border border-border/60 font-mono">
-              read-only
-            </span>
-          </h2>
-        ) : editingTitle ? (
-          <input
-            ref={titleInputRef}
-            value={titleDraft}
-            onChange={(e) => setTitleDraft(e.target.value)}
-            onBlur={commitTitle}
-            onKeyDown={(e) => {
-              if (isComposing(e)) return;
-              if (e.key === 'Enter') commitTitle();
-              if (e.key === 'Escape') setEditingTitle(false);
-            }}
-            className="text-sm font-semibold tracking-tight bg-surface2/50 border-b-2 border-border-accent px-2 py-0.5 rounded-t min-w-0 max-w-[300px] text-foreground h-7"
-            autoFocus
-          />
-        ) : (
-          <Hint label="Click to rename">
-            <div className="flex min-w-0 items-center gap-2 cursor-pointer group" onClick={startEditingTitle}>
-              <h2 className="truncate text-xs font-semibold tracking-tight text-foreground transition-colors group-hover:text-primary">
-                {currentSession?.title && !['new channel', 'new session', 'untitled', 'new chat', 'untitled channel', '新频道'].includes(currentSession.title.trim().toLowerCase())
-                  ? stripTitleMentions(currentSession.title)
-                  : (currentSessionId && !isDraftSessionId(currentSessionId) ? 'Session' : 'New Session')}
-              </h2>
-              {currentSession?.master && (
-                <span
-                  className="inline-flex items-center gap-1 text-[10px] font-mono px-1.5 py-0.2 rounded-full bg-primary/10 text-primary border border-primary/20 shrink-0"
-                  title={`Master agent: ${currentSession.master}`}
-                >
-                  <Crown className="size-2.5" />
-                  <span>{currentSession.master}</span>
-                </span>
-              )}
-              {currentSessionWorkingDir && (
-                <span className="hidden lg:inline-flex text-[11px] font-mono text-foreground-extra-muted truncate max-w-[120px]">
-                  · {basename(currentSessionWorkingDir)}
-                </span>
-              )}
-            </div>
-          </Hint>
-        )}
+  const title = isDM
+    ? (currentSessionId || '').slice(3).split(',').map(stripAddressPrefix).join(' · ')
+    : currentSession?.title && !['new channel', 'new session', 'untitled', 'new chat', 'untitled channel', '新频道'].includes(currentSession.title.trim().toLowerCase())
+      ? stripTitleMentions(currentSession.title)
+      : currentSessionId && !isDraftSessionId(currentSessionId) ? 'Session' : 'New Session';
 
-        {!isDM && currentSession && (
+  return (
+    <header aria-label="Session toolbar" className="@container app-header h-auto min-h-[var(--header-height)] px-2.5 sm:px-3">
+      <div className={cn(
+        'grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 py-1.5',
+        !onCloseTask && '@min-[40rem]:grid-cols-[minmax(0,1fr)_auto_auto]',
+      )}>
+        <div className="flex min-w-0 items-center gap-1.5">
+          {!onCloseTask && <SidebarExpandButton />}
+          {!isDM && currentSessionWorkingDir && !onCloseTask && (
+            <div className="hidden min-w-0 shrink-0 items-center gap-0.5 @min-[55rem]:flex">
+              <button type="button" onClick={onOpenProjectWorkspace} title={currentSessionWorkingDir}
+                className="flex min-w-0 items-center gap-1.5 rounded px-1.5 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+                <FolderGit2 className="size-3.5 shrink-0" />
+                <span className="max-w-28 truncate">{basename(currentSessionWorkingDir)}</span>
+              </button>
+              <ChevronRight aria-hidden className="size-3 shrink-0 text-muted-foreground" />
+            </div>
+          )}
+          {isDM ? (
+            <h2 className="flex min-w-0 items-center gap-2 text-sm font-semibold">
+              <MessageSquare aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+              <span title={title} className="truncate">{title}</span>
+            </h2>
+          ) : editingTitle ? (
+            <input
+              ref={titleInputRef}
+              aria-label="Session title"
+              value={titleDraft}
+              onChange={(event) => setTitleDraft(event.target.value)}
+              onBlur={() => void commitTitle()}
+              onKeyDown={(event) => {
+                if (isComposing(event)) return;
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  restoreTitleFocus.current = true;
+                  event.currentTarget.blur();
+                }
+                if (event.key === 'Escape') {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  cancelRename.current = true;
+                  restoreTitleFocus.current = true;
+                  event.currentTarget.blur();
+                }
+              }}
+              className="h-7 w-full min-w-0 rounded-md border border-input bg-background px-1.5 text-sm font-medium outline-hidden focus-visible:ring-2 focus-visible:ring-ring/30"
+            />
+          ) : (
+            <h2 className="min-w-0 flex-1 text-sm font-semibold leading-tight tracking-tight">
+              <button ref={titleButtonRef} type="button" onClick={startEditingTitle} title={title}
+                className={cn(
+                  'block min-w-0 max-w-full rounded-md px-1 py-1 text-left hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                  onCloseTask ? 'line-clamp-2 [overflow-wrap:anywhere]' : 'truncate',
+                )}>
+                {title}
+              </button>
+            </h2>
+          )}
+        </div>
+
+        <div className={cn('col-start-2 row-start-1 flex shrink-0 items-center gap-0.5',
+          !onCloseTask && '@min-[40rem]:col-start-3')}>
+          <Hint label="Search and filter conversation">
+            <button type="button" aria-label="Search and filter conversation" aria-pressed={filterOpen || filterActive}
+              onClick={onToggleFilter} className={cn(headerIconButtonClass, (filterOpen || filterActive) && 'bg-muted text-foreground')}>
+              <Search className="size-4" />
+            </button>
+          </Hint>
+          <Hint label={isStudioOpen ? 'Close session inspector' : 'Open session inspector'}>
+            <button type="button" aria-label={isStudioOpen ? 'Close session inspector' : 'Open session inspector'} aria-expanded={isStudioOpen}
+              onClick={onToggleStudio} className={cn(headerIconButtonClass, 'relative', isStudioOpen && 'bg-muted text-foreground')}>
+              <PanelRight className="size-4" />
+              {executionActive && <span aria-hidden className="absolute right-0.5 top-0.5 size-1 rounded-full bg-primary" />}
+            </button>
+          </Hint>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                data-no-drag
-                className={cn(headerIconButtonClass, 'w-auto shrink-0 gap-1.5 px-2')}
-                aria-label="Manage thread agents"
-                title="Manage thread agents"
-              >
-                <Users className="size-3.5" />
-                <span className="text-2xs tabular-nums">{activeHeaderAgents.length}/{agentCount}</span>
+              <button type="button" title="Session actions" aria-label="Session actions" className={headerIconButtonClass}>
+                <MoreHorizontal className="size-4" />
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-48 overflow-y-auto">
-              {agents.length === 0 ? (
-                <DropdownMenuItem onSelect={openAgentConnect}>Connect agent</DropdownMenuItem>
-              ) : (
-                <>
-                  <DropdownMenuLabel>
-                    Participants
-                    {sessionParticipants.length === 0 && (
-                      <span className="block text-2xs font-normal text-muted-foreground">Open to all agents</span>
-                    )}
-                  </DropdownMenuLabel>
-                  {agents.map((agent) => (
-                    <DropdownMenuCheckboxItem
-                      key={agent.agentName}
-                      checked={sessionParticipants.includes(agent.agentName)}
-                      onCheckedChange={(included) => onParticipantChange(agent.agentName, included)}
-                    >
-                      <span className="truncate">{agent.agentName}</span>
-                      <span className="ml-auto pl-3 text-2xs text-muted-foreground">{agent.status === 'online' ? 'Online' : 'Offline'}</span>
-                    </DropdownMenuCheckboxItem>
-                  ))}
-                  <DropdownMenuSeparator />
-                  <DropdownMenuSub>
-                    <DropdownMenuSubTrigger><Crown className="size-3.5" /> Set leader</DropdownMenuSubTrigger>
-                    <DropdownMenuSubContent className="max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto">
-                      <DropdownMenuRadioGroup value={currentSession.master ?? ''} onValueChange={onLeaderChange}>
-                        {agents.map((agent) => (
-                          <DropdownMenuRadioItem key={agent.agentName} value={agent.agentName}>
-                            {agent.agentName}
-                          </DropdownMenuRadioItem>
-                        ))}
-                      </DropdownMenuRadioGroup>
-                    </DropdownMenuSubContent>
-                  </DropdownMenuSub>
-                  <DropdownMenuSub>
-                    <DropdownMenuSubTrigger>
-                      <SlidersHorizontal className="size-3.5" /> Collaboration mode
-                    </DropdownMenuSubTrigger>
-                    <DropdownMenuSubContent>
-                      <DropdownMenuRadioGroup value={currentSession.orchestrationMode || 'dynamic'} onValueChange={onOrchestrationChange}>
-                        <DropdownMenuRadioItem value="dynamic">Automatic routing</DropdownMenuRadioItem>
-                        <DropdownMenuRadioItem value="master" disabled={!currentSession.master}>
-                          {currentSession.master ? 'Leader-led' : 'Leader-led · set a leader first'}
-                        </DropdownMenuRadioItem>
-                        <DropdownMenuRadioItem value="parallel">Parallel</DropdownMenuRadioItem>
-                      </DropdownMenuRadioGroup>
-                    </DropdownMenuSubContent>
-                  </DropdownMenuSub>
-                </>
+            <DropdownMenuContent align="end" collisionPadding={8} className="w-48" onCloseAutoFocus={(event) => {
+              if (!renameFromMenu.current) return;
+              renameFromMenu.current = false;
+              event.preventDefault();
+              titleInputRef.current?.focus();
+            }}>
+              {!isDM && <DropdownMenuItem onSelect={() => {
+                renameFromMenu.current = true;
+                startEditingTitle();
+              }}><SquarePen /> Rename</DropdownMenuItem>}
+              {currentSessionWorkingDir && (
+                <DropdownMenuItem onSelect={onOpenProjectWorkspace} title={basename(currentSessionWorkingDir)}>
+                  <FolderGit2 /> <span>Open project settings</span>
+                </DropdownMenuItem>
               )}
+              <DropdownMenuSeparator />
+              {!isDM && currentSession && !isDraftSessionId(currentSessionId) && (
+                <DropdownMenuItem onSelect={onResumeSession}><GitFork /> Continue in new session</DropdownMenuItem>
+              )}
+              <DropdownMenuItem onSelect={() => void onExportMarkdown()} disabled={exporting || !currentSessionId}>
+                <Download /> Export as Markdown
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-        )}
 
-        <span className="ml-auto" aria-hidden />
+          {onCloseTask && (
+            <div className="ml-0.5 border-l border-border pl-1">
+              <button type="button" aria-label="Close task detail" title="Close task detail" onClick={onCloseTask} className={headerIconButtonClass}>
+                <X className="size-4" />
+              </button>
+            </div>
+          )}
+        </div>
 
-        {!isDM && workingHere.length > 0 && (
-          <div className="hidden sm:flex items-baseline gap-2 shrink min-w-0 max-w-[45%]">
-            <span className="event-running inline-flex items-baseline gap-1.5 text-xs min-w-0 text-foreground-muted">
-              <span className="truncate text-foreground">{workingHere.join(', ')}</span>
-              <span className="shrink-0">working</span>
-            </span>
+        {(currentSession || gitStatus || attentionCount > 0 || workingHere.length > 0 || isDM) && (
+          <div aria-label="Session status" className={cn(
+            'col-span-2 row-start-2 flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5',
+            !onCloseTask && '@min-[40rem]:col-span-1 @min-[40rem]:col-start-2 @min-[40rem]:row-start-1',
+          )}>
+            {isDM && <span className="px-1 text-xs text-muted-foreground">Read only</span>}
+            {!isDM && currentSession && (
+              <SessionAgentSettings key={currentSession.sessionId} session={currentSession} agents={agents} activeCount={activeHeaderAgents.length} />
+            )}
+            <GitChip channelId={gitChannelId} status={gitStatus} refresh={refreshGit} />
+            {currentSession?.master && (
+              <span className="flex min-w-0 items-center gap-1 px-1.5 text-xs text-muted-foreground"
+                title={(currentSession.orchestrationMode === 'master' ? 'Leader: ' : 'Preferred agent: ') + currentSession.master}>
+                <Crown aria-hidden className="size-3 shrink-0" />
+                <span className="max-w-20 truncate">{currentSession.master}</span>
+              </span>
+            )}
+            {attentionCount > 0 ? (
+              <button type="button" aria-label={attentionCount + ' awaiting review'} onClick={onOpenActivity}
+                className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-xs font-medium text-status-warning hover:bg-status-muted-warning focus-visible:ring-2 focus-visible:ring-ring">
+                <CircleAlert aria-hidden className="size-3.5" /> {attentionCount}
+              </button>
+            ) : workingHere.length > 0 && (
+              <button type="button" onClick={onOpenActivity} title={workingHere.join(', ')}
+                className="inline-flex h-7 items-center gap-1.5 rounded-md px-1.5 text-xs text-primary hover:bg-muted">
+                <span className="size-1.5 rounded-full bg-primary motion-safe:animate-pulse" />
+                {workingHere.length} running
+              </button>
+            )}
           </div>
         )}
       </div>
-
-      <div className="flex items-center gap-2 shrink-0">
-        <GitChip channelId={gitChannelId} status={gitStatus} refresh={refreshGit} />
-        <span className="h-4 w-px bg-border/60 shrink-0 mx-0.5" aria-hidden />
-
-        {/* Studio Panel Toggle (Diff & Terminal) */}
-        <Hint label={isStudioOpen ? 'Close Studio panel' : 'Open Diff & Terminal'}>
-          <button
-            onClick={onToggleStudio}
-            className={cn(
-              headerIconButtonClass,
-              'relative cursor-pointer',
-              isStudioOpen && 'bg-surface3 text-foreground border border-border',
-            )}
-          >
-            <PanelRight className="size-4" />
-          </button>
-        </Hint>
-
-        {/* More Actions Menu */}
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Hint label="More actions">
-              <button className={cn(headerIconButtonClass, 'cursor-pointer')}>
-                <MoreHorizontal className="size-4" />
-              </button>
-            </Hint>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-52 p-1 [&_[role=menuitem]]:py-1.5">
-            {currentSessionWorkingDir && (
-              <DropdownMenuItem onSelect={onOpenProjectWorkspace} title={basename(currentSessionWorkingDir)}>
-                <FolderGit2 className="size-4 mr-2 text-foreground-muted" />
-                <span>Open project</span>
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuItem onSelect={onToggleFilter}>
-              <Filter className="size-4 mr-2 text-foreground-muted" />
-              <span>{filterOpen || filterActive ? 'Clear filter' : 'Filter messages'}</span>
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            {!isDM && currentSession && !isDraftSessionId(currentSessionId) && (
-              <DropdownMenuItem onSelect={onResumeSession}>
-                <GitFork className="size-4 mr-2 text-foreground-muted" />
-                <span>Continue in new session</span>
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuItem
-              onSelect={() => void onExportMarkdown()}
-              disabled={exporting || !currentSessionId}
-            >
-              <Download className="size-4 mr-2 text-foreground-muted" />
-              <span>Export as Markdown</span>
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-
-        <span className="desktop-only h-4 w-px bg-border shrink-0 ms-1" aria-hidden />
-      </div>
-    </div>
+    </header>
   );
 }

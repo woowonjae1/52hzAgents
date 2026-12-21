@@ -1,13 +1,13 @@
 'use client';
 
 import { Hint } from '@/components/ui/hint';
-import { KeyCombo } from '@/components/ui/kbd';
-import { shortcutKeys } from '@/lib/shortcuts';
-import { SHORTCUTS_EVENT } from '@/components/layout/global-shortcuts';
 import * as React from 'react';
+import { createPortal } from 'react-dom';
 import { useCallback, useRef, useState, useEffect, useMemo } from 'react';
 import { ChatMessages } from './chat-messages';
-import { ChatInput, type PendingFile, type MentionSegment } from './chat-input';
+import { extractThinking } from '@/lib/message-text';
+import { isAssignmentPlan, type AssignmentPlan } from '@/lib/assignments';
+import { ChatInput, type PendingFile } from './chat-input';
 import { useWorkspace, isDraftSessionId } from '@/lib/workspace-context';
 import { useMessagePolling } from '@/hooks/use-polling';
 import { loadWorkspaceSnapshots, saveThreadSnapshot, SNAPSHOT_THREADS } from '@/lib/message-snapshot';
@@ -15,24 +15,13 @@ import { useComposingSignal } from '@/hooks/use-composing-signal';
 import { isComposing } from '@/lib/ime';
 import { workspaceApi } from '@/lib/api';
 import { capture } from '@/lib/analytics';
+import { AlertTriangle, ArrowLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuCheckboxItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
-import { Download, Filter, ListTree, ListChecks, MessageSquare, MessageSquarePlus, Square, MoreHorizontal, X, Plus, Share2, Crown, AlertTriangle, Sparkles, PanelLeft, PanelRight, Terminal, Check, Code2, Search, Zap, Layers, ArrowRight, Radio, Plug, Settings, Loader2, CheckCircle2, Copy, FolderGit2 } from 'lucide-react';
 import { ProjectWorkspaceDialog } from '@/components/project/project-workspace-dialog';
 
 import { useLayout } from '@/components/layout/layout-context';
 import { cn } from '@/lib/utils';
+import { RealtimeStatus } from '@/components/layout/realtime-status';
 import { ChannelHeader } from './channel-header';
 import { SidebarExpandButton } from '@/components/layout/sidebar-expand-button';
 import { getApiBaseUrl } from '@/lib/config';
@@ -53,8 +42,7 @@ import { SignalMark } from '@/components/brand/signal-mark';
 import { SEND_FIRST_MESSAGE_EVENT, consumePendingFirstMessage, type FirstMessageRequest } from '@/lib/first-message';
 import { useGitStatus } from '@/lib/use-git-status';
 
-import { AgentModelSwitcher } from './agent-model-switcher';
-import { getSnapshot, currentModelFor } from '@/lib/agent-model-store';
+import { getSnapshot, currentModelFor, rememberedModel } from '@/lib/agent-model-store';
 import { threadAgentMode } from '@/lib/agent-profiles';
 import { useAgentTurns } from '@/lib/use-agent-turns';
 import { TRANSCRIPT_REVEAL_EVENT } from './chat-messages';
@@ -86,8 +74,8 @@ export {
   cacheMessages,
 };
 
-export function ChatView() {
-  const { agents, currentUser, currentSessionId, setCurrentSessionId, sessions, createSession, updateLastMessage, setSessionActive, updateAgentMode, stopAllAgents, activeSessionIds, workingAgentNames, stoppingSessionIds, renameSession, addParticipant, removeParticipant, setSessionMaster, setSessionOrchestration, consumeSkipFocus, recordUserMessageSent, workspaceId, draftSession, materializeDraft } = useWorkspace();
+export function ChatView({ activityTarget, onCloseTask }: { activityTarget?: HTMLDivElement | null; onCloseTask?: () => void } = {}) {
+  const { agents, currentUser, currentSessionId, setCurrentSessionId, sessions, createSession, updateLastMessage, setSessionActive, updateAgentMode, stopAllAgents, activeSessionIds, workingAgentNames, stoppingSessionIds, renameSession, consumeSkipFocus, recordUserMessageSent, workspaceId, draftSession, materializeDraft } = useWorkspace();
   
   useEffect(() => {
     console.log('[52hzAgents Monitor] [ChatView] Active session:', currentSessionId, 'at', new Date().toISOString());
@@ -110,27 +98,15 @@ export function ChatView() {
     selectedAgentName,
     setSelectedAgentName,
   } = useLayout();
-  const isStudioOpen = activeRightTab !== null && !selectedAgentName;
+  const isStudioOpen = !selectedAgentName && (isMobile
+    ? activeRightTab === 'activity' || (activeRightTab === 'diff' && Boolean(turnDiff))
+    : activeRightTab !== null);
   const currentSessionIdRef = useRef<string | null>(currentSessionId);
   currentSessionIdRef.current = currentSessionId;
 
   const { messages, loading, error: messagesError, forceRefresh, retryInitial, generation, loadOlder, hasOlder, loadingOlder } =
     useSessionMessages();
 
-  const [dismissedRoutingWarning, setDismissedRoutingWarningState] = useState(() => {
-    if (typeof window === 'undefined') return false;
-    try {
-      return localStorage.getItem('dismissed_routing_warning') === '1';
-    } catch {
-      return false;
-    }
-  });
-  const setDismissedRoutingWarning = (v: boolean) => {
-    setDismissedRoutingWarningState(v);
-    try {
-      localStorage.setItem('dismissed_routing_warning', v ? '1' : '0');
-    } catch {}
-  };
   const { notifyFocus, notifyBlur, notifyTyping } = useComposingSignal(currentSessionId);
   const [showAllSteps, setShowAllSteps] = useState(false);
 
@@ -151,6 +127,7 @@ export function ChatView() {
   );
 
   // Per-thread message drafts stored without triggering full ChatView re-renders
+  const draftKey = currentSessionId ? JSON.stringify([workspaceId, currentSessionId]) : null;
   const draftsRef = useRef<Record<string, string>>({});
   const [injectedDraft, setInjectedDraft] = useState<string | undefined>(undefined);
 
@@ -174,9 +151,10 @@ export function ChatView() {
       return;
     }
     // Restore draft for new session
-    const restored = currentSessionId
-      ? (draftsRef.current[currentSessionId] ?? (typeof window !== 'undefined' ? localStorage.getItem(`composer_draft_${currentSessionId}`) ?? '' : ''))
+    const restored = draftKey
+      ? (draftsRef.current[draftKey] ?? (typeof window !== 'undefined' ? localStorage.getItem(`composer_draft_${draftKey}`) ?? '' : ''))
       : '';
+    if (draftKey) draftsRef.current[draftKey] = restored;
     setInjectedDraft(restored);
     prevSessionIdRef.current = currentSessionId;
     // Clear optimistic messages when switching sessions
@@ -185,7 +163,7 @@ export function ChatView() {
     // via a keyboard shortcut (e.g. 1-9 from the sidebar), in which case
     // the user wanted to navigate, not start typing.
     if (currentSessionId && !consumeSkipFocus()) setFocusKey((k) => k + 1);
-  }, [currentSessionId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [currentSessionId, draftKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Also listen for runtime draft injection (e.g. while already in the thread view)
   useEffect(() => {
@@ -207,15 +185,19 @@ export function ChatView() {
     }
   }, [currentSessionId, messages]);
 
+  const saveDraft = useCallback((draft: string) => {
+    if (!draftKey) return;
+    draftsRef.current[draftKey] = draft;
+    try {
+      if (draft) localStorage.setItem(`composer_draft_${draftKey}`, draft);
+      else localStorage.removeItem(`composer_draft_${draftKey}`);
+    } catch {}
+  }, [draftKey]);
+
   const handleDraftChange = useCallback((draft: string) => {
-    if (currentSessionId) {
-      draftsRef.current[currentSessionId] = draft;
-      try {
-        localStorage.setItem(`composer_draft_${currentSessionId}`, draft);
-      } catch {}
-    }
+    saveDraft(draft);
     notifyTyping();
-  }, [currentSessionId, notifyTyping]);
+  }, [saveDraft, notifyTyping]);
 
   const isDM = currentSessionId?.startsWith('dm:') ?? false;
   // The id to hand anything that talks to the server: null while the open
@@ -519,10 +501,11 @@ export function ChatView() {
 
   const [revealTarget, setRevealTarget] = useState<{ sessionId: string | null; messageId: string } | null>(null);
   const revealActivity = useCallback((messageId: string) => {
+    if (isMobile || onCloseTask) setActiveRightTab(null);
     closeFilter();
     setShowAllSteps(true);
     setRevealTarget({ sessionId: currentSessionId, messageId });
-  }, [closeFilter, currentSessionId]);
+  }, [closeFilter, currentSessionId, isMobile, onCloseTask, setActiveRightTab]);
   useEffect(() => {
     if (!revealTarget || revealTarget.sessionId !== currentSessionId) return;
     const frame = requestAnimationFrame(() => {
@@ -635,7 +618,7 @@ export function ChatView() {
       content: string,
       mentions: string[] = [],
       files: PendingFile[] = [],
-      segments?: MentionSegment[]
+      assignments?: AssignmentPlan
     ) => {
       if (!currentUser.id || !currentUser.name.trim()) return;
 
@@ -673,13 +656,13 @@ export function ChatView() {
         mentions: [],
         targetAgents: null,
         createdAt: new Date().toISOString(),
-        metadata: {},
+        metadata: { assignments },
         clientMessageId,
         deliveryStatus: 'sending',
       };
       const onlineAgents = agents.filter((a) => a.status === 'online');
       const predictedAgentName =
-        (segments && segments.length > 0 ? segments[0].agent : null) ||
+        assignments?.items[0]?.agent ||
         mentions[0] ||
         (currentSession?.master && onlineAgents.some((a) => a.agentName === currentSession.master) ? currentSession.master : null) ||
         (onlineAgents.length === 1 ? onlineAgents[0].agentName : null) ||
@@ -744,17 +727,15 @@ export function ChatView() {
           }));
         }
 
-        // Per-agent model hints, keyed by agent name and agent type
+        // Per-session choices take priority over the agent default.
         const agentModelsMeta: Record<string, string> = {};
         try {
           const modelSnapshot = getSnapshot();
           for (const agent of agents) {
             const saved =
-              (sessionId && localStorage.getItem(`52hz_model_${sessionId}_${agent.agentName}`)) ||
-              (sessionId && localStorage.getItem(`52hz_model_${sessionId}_${agent.agentName.toLowerCase()}`)) ||
-              currentModelFor(modelSnapshot, agent.agentName) ||
-              localStorage.getItem(`52hz_model_default_${agent.agentName}`) ||
-              localStorage.getItem(`52hz_model_default_${agent.agentName.toLowerCase()}`);
+              (sessionId && rememberedModel(sessionId, agent.agentName)) ||
+              rememberedModel(null, agent.agentName) ||
+              currentModelFor(modelSnapshot, agent.agentName);
             if (saved) {
               agentModelsMeta[agent.agentName] = saved;
               agentModelsMeta[agent.agentName.toLowerCase()] = saved;
@@ -770,42 +751,12 @@ export function ChatView() {
         if (Object.keys(agentModelsMeta).length > 0) {
           msgMetadata.agent_models = agentModelsMeta;
         }
-        if (segments && segments.length >= 2) {
-          msgMetadata.mention_segments = segments;
+        if (assignments) {
+          msgMetadata.assignments = assignments;
         }
         // The thread's Fix/Review profile rides on every message: the adapter
         // runs this turn in that mode, whatever the agent does in other threads.
         msgMetadata.agent_mode = threadAgentMode(sessionId);
-
-        // Blocking Prevention: Auto-decline any lingering pending tool approvals in this thread
-        // before posting the new instruction, unlocking the channel turn worker queue immediately.
-        for (const m of displayMessages) {
-          const req = m.metadata?.tool_approval_request;
-          if (req?.approval_id && !approvalResponses.has(req.approval_id)) {
-            try {
-              await workspaceApi.sendEvent({
-                type: 'workspace.message.posted',
-                source: `human:${currentUser.id || 'user'}`,
-                target: `channel/${sessionId}`,
-                payload: {
-                  content: 'Declined prior tool execution to proceed with new instructions.',
-                  sender_type: 'human',
-                  sender_name: currentUser.name || 'user',
-                },
-                metadata: {
-                  target_agents: m.senderName ? [m.senderName] : undefined,
-                  tool_approval_response: {
-                    approval_id: req.approval_id,
-                    granted: false,
-                  },
-                },
-                visibility: 'channel',
-              });
-            } catch {
-              // Best-effort unblock
-            }
-          }
-        }
 
         const confirmation = await workspaceApi.sendMessage(
           sessionId,
@@ -833,6 +784,7 @@ export function ChatView() {
         forceRefresh();
       } catch (err) {
         console.error('[52hzAgents] Failed to send message:', err);
+        if (assignments) toast.error(err instanceof Error ? err.message : 'Could not dispatch assignments');
         // Keep the failed message visible so delivery failure is explicit.
         setOptimisticMessages((prev) =>
           prev
@@ -842,7 +794,7 @@ export function ChatView() {
         setSessionActive(sessionId, false);
       }
     },
-    [currentSessionId, currentSessionWorkingDir, createSession, setCurrentSessionId, materializeDraft, currentUser.id, currentUser.name, forceRefresh, agents, setSessionActive, updateLastMessage, recordUserMessageSent]
+    [currentSessionId, currentSessionWorkingDir, createSession, setCurrentSessionId, materializeDraft, currentUser.id, currentUser.name, forceRefresh, agents, currentSession?.master, setSessionActive, updateLastMessage, recordUserMessageSent]
   );
 
   const handleRegenerateMessage = useCallback(async (msg: WorkspaceMessage) => {
@@ -850,6 +802,10 @@ export function ChatView() {
     const isHuman = msg.senderType === 'human' || msg.senderType === 'user' || msg.senderName === 'User' || (currentUser?.name && msg.senderName === currentUser.name);
 
     if (isHuman) {
+      if (isAssignmentPlan(msg.metadata.assignments)) {
+        await handleSend(msg.content, msg.metadata.assignments.items.map((item) => item.agent), [], msg.metadata.assignments);
+        return;
+      }
       // Re-send user prompt directly to target agent(s) instead of requesting regeneration from user themselves
       const targetAgent = currentSession?.master || (agents.find((a) => a.status === 'online')?.agentName);
       if (targetAgent) {
@@ -881,23 +837,22 @@ export function ChatView() {
     await handleSend(prompt, [agentName]);
   }, [currentSessionId, handleSend, messages, currentSession, agents, currentUser?.name]);
 
-  const handleQuoteReply = useCallback((msg: WorkspaceMessage) => {
-    const lines = msg.content.trim().split('\n');
-    const quoteSnippet = lines.slice(0, 4).map((l) => `> ${l}`).join('\n') + (lines.length > 4 ? '\n> ...' : '');
-    const isSelfOrHuman = msg.senderType === 'human' || msg.senderType === 'user' || msg.senderName === 'User' || (currentUser?.name && msg.senderName === currentUser.name);
-    const prefix = isSelfOrHuman ? '' : `@${msg.senderName} `;
-    const curDraft = (currentSessionIdRef.current && draftsRef.current[currentSessionIdRef.current]) || '';
-    const next = curDraft ? `${curDraft}\n\n${quoteSnippet}\n\n${prefix}` : `${quoteSnippet}\n\n${prefix}`;
-    if (currentSessionIdRef.current) {
-      draftsRef.current[currentSessionIdRef.current] = next;
-      try {
-        localStorage.setItem(`composer_draft_${currentSessionIdRef.current}`, next);
-      } catch {}
-    }
+  const handleQuoteReply = useCallback((msg: WorkspaceMessage, recipient?: string) => {
+    const curDraft = (draftKey && draftsRef.current[draftKey]) || '';
+    const text = msg.senderType === 'agent' ? extractThinking(msg.content).answer : msg.content;
+    const lines = text.trim().split('\n');
+    const quote = (recipient ? lines : lines.slice(0, 4)).map((line) => `> ${line}`).join('\n');
+    const human = msg.senderType === 'human' || msg.senderType === 'user';
+    const prefix = human ? '' : `@${msg.senderName} `;
+    const snippet = quote + (lines.length > 4 ? '\n> ...' : '');
+    const next = recipient
+      ? `@${recipient} \n\nFrom ${msg.senderName}\n${quote}\n\n${curDraft}`
+      : [curDraft, snippet, prefix].filter(Boolean).join('\n\n');
+    saveDraft(next);
     setInjectedDraft(next);
     setFocusKey((k) => k + 1);
-    toast.success(isSelfOrHuman ? 'Quoted message into composer' : `Quoted @${msg.senderName}'s message into composer`);
-  }, [currentUser?.name]);
+    if (recipient) toast.success(`Handoff to @${recipient} ready to edit`);
+  }, [draftKey, saveDraft]);
 
   /*
     Replace the draft rather than append to it: this is "say that again, but
@@ -931,15 +886,10 @@ export function ChatView() {
   }, []);
 
   const handleReusePrompt = useCallback((msg: WorkspaceMessage) => {
-    if (currentSessionIdRef.current) {
-      draftsRef.current[currentSessionIdRef.current] = msg.content;
-      try {
-        localStorage.setItem(`composer_draft_${currentSessionIdRef.current}`, msg.content);
-      } catch {}
-    }
+    saveDraft(msg.content);
     setInjectedDraft(msg.content);
     setFocusKey((k) => k + 1);
-  }, []);
+  }, [saveDraft]);
 
   /*
     RECORD WHAT THIS THREAD IS ABOUT, ONCE.
@@ -962,105 +912,48 @@ export function ChatView() {
     if (derived) rememberDerivedTitle(currentSessionId, derived);
   }, [currentSessionId, displayMessages]);
 
-  const hasStatusMessages = displayMessages.some((m) => m.messageType === 'status' || m.messageType === 'thinking');
 
-  if (!currentSessionId) {
-    return (
-      <div className="flex flex-col flex-1 min-w-0 h-full bg-surface0 overflow-hidden">
-        {/* Empty state header providing window drag region and sidebar toggle */}
-        <div className="app-header app-header-fade sticky top-0 z-10 px-3.5">
-          <div className="flex flex-1 items-center gap-2 lg:gap-3 min-w-0">
-            <SidebarExpandButton />
-            <span className="text-xs font-medium text-foreground-extra-muted">
-              Messages
-            </span>
-          </div>
-        </div>
-
-        <div className="flex flex-col flex-1 items-center justify-center text-center text-muted-foreground px-8">
-          <div className="flex items-center justify-center size-11 rounded-xl bg-surface2 border border-border mb-4">
-            <MessageSquare className="size-5 text-foreground-muted" />
-          </div>
-          <p className="text-sm font-semibold text-foreground">
-            {agents.length > 0 ? 'No session selected' : 'No agents connected yet'}
-          </p>
-          <p className="text-xs mt-1 max-w-xs">
-            {agents.length > 0
-              ? 'Pick a session from the sidebar, or start a new one.'
-              : 'Connect an agent first — a session needs at least one participant.'}
-          </p>
-          {/*
-            There is always an action here. Previously the button was gated on
-            `agents.length > 0`, so the state a brand-new workspace actually
-            lands in — no agents — was the one with nothing to click.
-          */}
-          <Button
-            variant="outline"
-            className="mt-5 gap-1.5"
-            onClick={() => {
-              if (agents.length > 0) void openNewThread();
-              else openAgentConnect();
-            }}
-          >
-            <Plus className="size-4" />
-            {agents.length > 0 ? 'New session' : 'Connect an agent'}
-          </Button>
-          {/* Desktop apps teach their shortcuts in the empty pane. Every
-              cap here is read from the keymap (lib/shortcuts.ts), so it
-              cannot go back to advertising a key nothing listens for —
-              which is what `Ctrl+N` was doing here. */}
-          <div className="mt-7 flex items-center gap-4 text-3xs text-foreground-extra-muted">
-            <span className="inline-flex items-center gap-1.5">
-              <KeyCombo keys={shortcutKeys('new-chat')} />
-              new chat
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <KeyCombo keys={shortcutKeys('palette')} />
-              commands
-            </span>
-            <button
-              type="button"
-              onClick={() => window.dispatchEvent(new Event(SHORTCUTS_EVENT))}
-              className="inline-flex items-center gap-1.5 hover:text-foreground transition-colors"
-            >
-              <KeyCombo keys={shortcutKeys('help')} />
-              all shortcuts
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
+  const activity = (
+    <SessionActivity
+      key={JSON.stringify([workspaceId, currentSessionId])}
+      agents={agents}
+      participants={sessionParticipants}
+      turns={channelTurnRows}
+      messages={isDM ? [] : displayMessages}
+      pending={isDM ? [] : pendingActions}
+      selectedDiff={turnDiff}
+      onOpenDiff={openTurnDiff}
+      onReveal={revealActivity}
+      onOpenAgents={openAgentRecovery}
+    />
+  );
 
   return (
-    <div className="flex flex-col flex-1 min-w-0 h-full bg-surface0 overflow-hidden">
+    <div className="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-background">
+      {activityTarget && createPortal(activity, activityTarget)}
       <ChannelHeader
+        key={currentSessionId}
         currentSession={currentSession}
+        onCloseTask={onCloseTask}
         currentSessionId={currentSessionId}
         isDM={isDM}
         agents={agents}
         activeHeaderAgents={activeHeaderAgents}
-        sessionParticipants={sessionParticipants}
         workingHere={workingHere}
         currentSessionWorkingDir={currentSessionWorkingDir}
         gitChannelId={gitChannelId}
         gitStatus={gitStatus}
         refreshGit={refreshGit}
         isStudioOpen={isStudioOpen}
+        executionActive={activeRightTab === 'activity'}
+        attentionCount={isDM ? 0 : pendingActions.length}
+        onOpenActivity={() => {
+          if (selectedAgentName) setSelectedAgentName(null);
+          setActiveRightTab('activity');
+        }}
         filterOpen={filterOpen}
         filterActive={filterActive}
         exporting={exporting}
-        onParticipantChange={(agentName, included) => {
-          if (!currentSessionId) return;
-          if (included) void addParticipant(currentSessionId, agentName);
-          else void removeParticipant(currentSessionId, agentName);
-        }}
-        onLeaderChange={(agentName) => {
-          if (currentSessionId) void setSessionMaster(currentSessionId, agentName);
-        }}
-        onOrchestrationChange={(mode) => {
-          if (currentSessionId) void setSessionOrchestration(currentSessionId, { mode });
-        }}
         onResumeSession={() => {
           if (currentSession) void openNewThread({ resumeFrom: currentSession });
         }}
@@ -1077,64 +970,13 @@ export function ChatView() {
             setActiveRightTab(null);
           } else {
             if (selectedAgentName) setSelectedAgentName(null);
-            setActiveRightTab('diff');
+            setActiveRightTab('activity');
           }
         }}
         onOpenProjectWorkspace={() => setProjectWorkspaceOpen(true)}
         onExportMarkdown={handleExportMarkdown}
       />
-
-      {!isDM && currentSessionId && !isDraftSessionId(currentSessionId) && (
-        <SessionActivity
-          key={currentSessionId}
-          agents={agents}
-          participants={sessionParticipants}
-          turns={channelTurnRows}
-          messages={displayMessages}
-          pending={pendingActions}
-          selectedDiff={activeRightTab === 'diff' ? turnDiff : null}
-          onOpenDiff={openTurnDiff}
-          onReveal={revealActivity}
-        />
-      )}
-
-      {/* Missing-description warning — only shown in active threads with completely unconfigured agents */}
-      {!isDM && !dismissedRoutingWarning && displayMessages.length > 0 && (() => {
-        const participants = currentSession?.participants || [];
-        const sessionAgents = agents.filter((a) => participants.includes(a.agentName));
-        if (sessionAgents.length <= 1) return null;
-        const missing = sessionAgents.filter((a) => (!a.description || !a.description.trim()) && (!a.role || !a.role.trim()));
-        if (missing.length === 0) return null;
-        return (
-          <div className="flex items-center gap-2 px-3 py-1.5 shrink-0 overflow-x-auto bg-surface2 text-status-warning">
-            <AlertTriangle className="size-3.5 shrink-0 text-status-warning" />
-            <span className="text-2xs leading-snug shrink-0 font-medium">
-              Routing may be less accurate — no description for:
-            </span>
-            <div className="flex items-center gap-1.5 shrink-0">
-              {missing.map((a) => (
-                <Hint key={a.agentName} label={`Add a description for ${a.agentName}`}>
-                  <button
-                    onClick={() => setSelectedAgentName(a.agentName)}
-                    className="inline-flex items-center gap-1 text-2xs font-medium px-2 py-0.5 rounded-md bg-surface3 hover:bg-surface4 transition-colors text-foreground"
-                  >
-                    <Sparkles className="size-2.5 text-status-warning" />
-                    {a.agentName}
-                  </button>
-                </Hint>
-              ))}
-            </div>
-            <Hint label="Dismiss warning">
-              <button
-                onClick={() => setDismissedRoutingWarning(true)}
-                className="ml-auto p-1 rounded-md hover:bg-surface3 text-foreground-extra-muted hover:text-foreground transition-colors shrink-0"
-              >
-                <X className="size-3.5" />
-              </button>
-            </Hint>
-          </div>
-        );
-      })()}
+      <RealtimeStatus />
 
       {/* Messages */}
       <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-background text-foreground">
@@ -1176,7 +1018,7 @@ export function ChatView() {
             <SessionEmptyHero
               onlineAgentCount={sessionOnlineAgents.length}
               agentActionLabel={agentRecoveryLabel}
-              onAgentAction={canChatInCurrentSession ? () => setViewMode('home') : openAgentRecovery}
+              onAgentAction={openAgentRecovery}
               onSelectPrompt={(prompt) => {
                 setInjectedDraft(prompt);
                 handleDraftChange(prompt);
@@ -1214,7 +1056,7 @@ export function ChatView() {
         ) : (
           <>
           {(filterOpen || filterActive) && (
-            <div className="px-4 lg:px-8 pt-2">
+            <div className="shrink-0 border-b border-border bg-surface2 px-4 py-2 sm:px-5">
               <TranscriptFilterBar
                 value={transcriptFilter}
                 onChange={setTranscriptFilter}
@@ -1279,12 +1121,12 @@ export function ChatView() {
 
         {/* Input — hidden for read-only DM views or when empty hero has its own centered composer */}
         {!isDM && displayMessages.length > 0 && (
-          <div className="relative px-4 lg:px-8 pb-4 pt-3 bg-gradient-to-t from-background via-background/95 to-transparent">
+          <div className="relative shrink-0 bg-background px-4 pb-3 pt-1.5 sm:px-5 sm:pb-4">
             {/* Shares `--chat-column` with the message list above it. */}
             <div className="mx-auto w-full max-w-(--chat-column)">
               {!canChatInCurrentSession && (
                 <div
-                  className="mb-2.5 flex items-center justify-between gap-3 px-3.5 py-2 rounded-2xl bg-surface1 border border-border text-foreground text-xs">
+                  className="mb-1.5 flex items-center justify-between gap-2 px-1.5 py-0.5 text-xs text-muted-foreground">
                   <div className="flex items-center gap-2 min-w-0">
                     <AlertTriangle className="size-3.5 shrink-0 text-status-warning" />
                     {sessionAgents.some((agent) => agent.status === 'launching') ? (
@@ -1308,7 +1150,7 @@ export function ChatView() {
                     <button
                       type="button"
                       onClick={openAgentRecovery}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-surface2 hover:bg-surface3 border border-border/60 text-foreground text-2xs font-medium transition-colors"
+                      className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       {agentRecoveryLabel}
                     </button>
@@ -1352,12 +1194,23 @@ export function ChatView() {
           />
         )}
       </div>
+      {isMobile && activeRightTab === 'activity' && (
+        <div className="absolute inset-0 z-20 flex flex-col bg-background">
+          <div className="flex shrink-0 items-center gap-2 border-b border-border px-2 py-1.5">
+            <Button type="button" size="sm" variant="ghost" onClick={() => setActiveRightTab(null)}>
+              <ArrowLeft className="size-3.5" /> Conversation
+            </Button>
+            {turnDiff && <Button type="button" size="sm" variant="ghost" className="ml-auto" onClick={() => setActiveRightTab('diff')}>Diff</Button>}
+          </div>
+          <div className="min-h-0 flex-1">{activity}</div>
+        </div>
+      )}
       {isMobile && activeRightTab === 'diff' && turnDiff && (
         <div className="absolute inset-0 z-20">
           <TurnDiffPanel
             key={turnDiff.turnId}
             selection={turnDiff}
-            onBack={() => { clearTurnDiff(); setActiveRightTab(null); }}
+            onBack={() => setActiveRightTab('activity')}
             onSelect={openTurnDiff}
           />
         </div>

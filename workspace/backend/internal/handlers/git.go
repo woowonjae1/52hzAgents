@@ -402,6 +402,7 @@ func GetGitDiff(c *gin.Context) {
 
 	turnID := strings.TrimSpace(c.Query("turn_id"))
 	var dir, baseRef string
+	var result turnSnapshot
 	if turnID != "" {
 		workspace, ok := requestWorkspace(c)
 		if !ok {
@@ -417,6 +418,10 @@ func GetGitDiff(c *gin.Context) {
 			return
 		}
 		dir, baseRef = turn.WorkingDir, turn.BaseCommit
+		if len(turn.ResultSnapshot) > 0 && (json.Unmarshal(turn.ResultSnapshot, &result) != nil || result.Commit == "") {
+			c.JSON(http.StatusGone, gin.H{"error": "The end of this execution could not be captured"})
+			return
+		}
 		if dir == "" || baseRef == "" {
 			c.JSON(http.StatusGone, gin.H{"error": "This execution's checkout or baseline is no longer available"})
 			return
@@ -431,7 +436,9 @@ func GetGitDiff(c *gin.Context) {
 	}
 
 	args := []string{"--literal-pathspecs", "diff"}
-	if staged {
+	if result.Commit != "" {
+		args = append(args, baseRef, result.Commit)
+	} else if staged {
 		args = append(args, "--staged")
 	} else if baseRef != "" {
 		args = append(args, baseRef)
@@ -444,10 +451,17 @@ func GetGitDiff(c *gin.Context) {
 		}
 		args = append(args, "--", cleanPath)
 		filePath = cleanPath
+		if fp := result.Files[filePath]; fp.Status == "?" {
+			current, err := captureTurnSnapshot(dir)
+			if err != nil || fp.differsFrom(current.Files[filePath]) {
+				c.JSON(http.StatusConflict, gin.H{"error": "This untracked file changed after execution. Its original content is unavailable."})
+				return
+			}
+		}
 	}
 
 	output, err := runGit(dir, args...)
-	if err == nil && output == "" && turnID != "" && filePath != "" && !staged {
+	if err == nil && output == "" && turnID != "" && filePath != "" && !staged && (result.Commit == "" || result.Files[filePath].Status == "?") {
 		// An untracked file exists on disk but not in either tree used by git diff.
 		if untracked, listErr := runGit(dir, "--literal-pathspecs", "ls-files", "--others", "--exclude-standard", "--", filePath); listErr == nil && untracked != "" {
 			output, err = runGit(dir, "-c", "core.autocrlf=false", "-c", "core.safecrlf=false", "diff", "--no-index", "--", "/dev/null", filePath)
@@ -463,11 +477,12 @@ func GetGitDiff(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"diff":    output,
-		"staged":  staged,
-		"file":    filePath,
-		"base":    baseRef,
-		"turn_id": turnID,
+		"diff":     output,
+		"staged":   staged,
+		"file":     filePath,
+		"base":     baseRef,
+		"turn_id":  turnID,
+		"snapshot": result.Commit != "",
 	})
 }
 
@@ -872,6 +887,28 @@ func RollbackTurnChanges(c *gin.Context) {
 		_ = json.Unmarshal(turn.Baseline, &baselineSnap)
 	}
 
+	if turn.BaseCommit == "" {
+		c.JSON(http.StatusGone, gin.H{"error": "The execution baseline is unavailable. No files were changed."})
+		return
+	}
+
+	// The user reviewed the historical diff. Do not overwrite changes
+	// another turn or the user made afterwards, even when force is set.
+	var result turnSnapshot
+	if len(turn.ResultSnapshot) > 0 {
+		current, err := captureTurnSnapshot(dir)
+		if err != nil || json.Unmarshal(turn.ResultSnapshot, &result) != nil || result.Commit == "" || result.Head != current.Head {
+			c.JSON(http.StatusConflict, gin.H{"error": "The repository changed or the execution result could not be verified"})
+			return
+		}
+		for _, file := range files {
+			if result.Files[file.Path].differsFrom(current.Files[file.Path]) {
+				c.JSON(http.StatusConflict, gin.H{"error": file.Path + " changed after this execution. Review the current changes before reverting."})
+				return
+			}
+		}
+	}
+
 	baseCommit := turn.BaseCommit
 	revertedPaths := []string{}
 	failedPaths := map[string]string{}
@@ -888,6 +925,11 @@ func RollbackTurnChanges(c *gin.Context) {
 		// 2. Reject rollback if the agent already committed this change to git history
 		if file.Committed {
 			failedPaths[cleanRel] = "File change was already committed to git history by the agent; use git revert or reset instead"
+			continue
+		}
+
+		if baselineSnap.Files[file.Path].Status == "?" {
+			failedPaths[cleanRel] = "File was untracked before this execution and cannot be restored"
 			continue
 		}
 
@@ -916,34 +958,11 @@ func RollbackTurnChanges(c *gin.Context) {
 			continue
 		}
 
-		// 5. PreExisting files: check snapshot availability and untracked status at baseline
-		if file.PreExisting {
-			if baseCommit == "" {
-				failedPaths[cleanRel] = "File contained pre-existing uncommitted human edits and no pre-turn snapshot commit is available; refusing to overwrite"
-				continue
-			}
-			// If file was untracked (?) at baseline, git stash create did not capture it
-			if baseFile, ok := baselineSnap.Files[file.Path]; ok && baseFile.Status == "?" {
-				failedPaths[cleanRel] = "File was untracked (not git added) before the task started; snapshot does not contain it, refusing to overwrite"
-				continue
-			}
-		}
-
-		// 6. Modified or Deleted files: restore from pre-turn snapshot (git stash create commit) or baseCommit
-		if baseCommit != "" {
-			if _, err := runGit(dir, "checkout", baseCommit, "--", cleanRel); err == nil {
-				revertedPaths = append(revertedPaths, cleanRel)
-			} else if _, err2 := runGit(dir, "restore", "--", cleanRel); err2 == nil {
-				revertedPaths = append(revertedPaths, cleanRel)
-			} else {
-				failedPaths[cleanRel] = fmt.Sprintf("git checkout: %v, git restore: %v", err, err2)
-			}
+		// Never fall back to HEAD or the index when the reviewed baseline is missing.
+		if _, err := runGit(dir, "--literal-pathspecs", "checkout", baseCommit, "--", cleanRel); err == nil {
+			revertedPaths = append(revertedPaths, cleanRel)
 		} else {
-			if _, err := runGit(dir, "restore", "--", cleanRel); err == nil {
-				revertedPaths = append(revertedPaths, cleanRel)
-			} else {
-				failedPaths[cleanRel] = fmt.Sprintf("git restore: %v", err)
-			}
+			failedPaths[cleanRel] = err.Error()
 		}
 	}
 
