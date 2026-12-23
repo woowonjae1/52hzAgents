@@ -1,7 +1,7 @@
 'use client';
 
 import { Hint } from '@/components/ui/hint';
-import { memo, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { formatElapsed } from '@/lib/use-elapsed';
 import {
@@ -28,10 +28,14 @@ import {
   Layers,
   ChevronRight,
   ChevronDown,
+  FileDiff,
 } from 'lucide-react';
+import { AgentTranscriptRow } from './agent-transcript-row';
 import { AgentAvatar } from '@/components/agents/agent-avatar';
 import { AgentActivity, type AgentActivityItem } from '@/components/agents/agent-activity';
 import { toolActivity } from './tool-activity';
+import { resolveStepDiff, useTranscriptExecution } from './execution-navigation';
+import { Button } from '@/components/ui/button';
 import { WorkingIndicator } from './working-indicator';
 import { EventLine, EventLineAction, EventLinePre } from '@/components/ai-elements/event-line';
 import { SubagentList } from '@/components/ai-elements/subagent-list';
@@ -692,6 +696,11 @@ const TraceActivity = memo(function TraceActivity({
   multiAgent?: boolean;
   defaultOpen?: boolean;
 }) {
+  const navigation = useTranscriptExecution();
+  const focus = navigation?.focus && steps.some((step) => step.messageId === navigation.focus?.messageId) ? navigation.focus : null;
+  const [open, setOpen] = useState(defaultOpen);
+  useEffect(() => { if (focus) setOpen(true); }, [focus]);
+
   const model = useMemo(() => {
     const visible = steps.filter((st) => !isPlaceholderThinking(st));
     const senders: { sender: string; steps: WorkspaceMessage[] }[] = [];
@@ -726,7 +735,7 @@ const TraceActivity = memo(function TraceActivity({
           ),
         });
       }
-      items.push(...runsToActivity(runs, { live: live && isLast, prefix: `g${gi}` }));
+      items.push(...runsToActivity(runs, { live: live && isLast, prefix: `g${gi}`, navigation }));
     });
 
     const calls = items.filter((item) => item.type === 'tool');
@@ -750,7 +759,7 @@ const TraceActivity = memo(function TraceActivity({
       elapsedMs: runDuration(visible),
       startTime: first ? new Date(first).getTime() : undefined,
     };
-  }, [steps, live, multiAgent]);
+  }, [steps, live, multiAgent, navigation]);
 
   const { items, tail, overview, stepCount, elapsedMs, startTime, failures } = model;
   if (!live && items.length === 0) return null;
@@ -763,8 +772,10 @@ const TraceActivity = memo(function TraceActivity({
       <AgentActivity
         items={items}
         status={live ? 'working' : 'complete'}
-        defaultOpen={defaultOpen}
-        collapseOnComplete
+        open={open}
+        onOpenChange={setOpen}
+        collapseOnComplete={!focus}
+        followLive={!focus}
         maxHeight={live ? LIVE_TRACE_HEIGHT : TRACE_MAX_HEIGHT}
         duration={(elapsedMs ?? 0) / 1000}
         renderWorkingStatus={() => <ActivityIndicator startTime={startTime} />}
@@ -797,11 +808,11 @@ const TraceActivity = memo(function TraceActivity({
  */
 function runsToActivity(
   runs: StepRun[],
-  { live = false, prefix = 'r' }: { live?: boolean; prefix?: string } = {}
+  { live = false, prefix = 'r', navigation }: { live?: boolean; prefix?: string; navigation?: ReturnType<typeof useTranscriptExecution> } = {}
 ): AgentActivityItem[] {
   const items: AgentActivityItem[] = [];
 
-  const pushText = (key: string, text: string) => {
+  const pushText = (key: string, text: string, reasoning?: WorkspaceMessage[]) => {
     text
       .split(/\n{2,}/)
       .map((paragraph) => paragraph.trim())
@@ -811,8 +822,17 @@ function runsToActivity(
           id: `${key}-${i}`,
           type: 'text',
           content: (
-            <div className="min-w-0 text-[13px] leading-relaxed [&_li]:text-muted-foreground [&_p]:my-0 [&_p]:text-muted-foreground">
-              <MarkdownContent content={paragraph} />
+            <div className="flex min-w-0 items-start gap-1">
+              <div className="min-w-0 flex-1 text-[13px] leading-relaxed [&_li]:text-muted-foreground [&_p]:my-0 [&_p]:text-muted-foreground">
+                <MarkdownContent content={paragraph} />
+              </div>
+              {i === 0 && navigation && reasoning?.[0] && (
+                <Button type="button" variant="ghost" mode="icon" size="sm" className="size-7"
+                  title="Locate reasoning in execution" aria-label="Locate reasoning in execution"
+                  onClick={() => navigation.inspect(reasoning[0].messageId)}>
+                  <ListTodo aria-hidden className="size-3.5" />
+                </Button>
+              )}
             </div>
           ),
         })
@@ -832,7 +852,26 @@ function runsToActivity(
 
     if (parsed && parsed.type === 'tool_call') {
       const status = String(message.metadata.tool_status ?? message.metadata.status ?? '').toLowerCase();
-      items.push(toolActivity(key, parsed, message, running && OPEN_TOOL_STATUSES.has(status)));
+      const item = toolActivity(key, parsed, message, running && OPEN_TOOL_STATUSES.has(status));
+      if (navigation && isToolCallMessage(message)) {
+        const diff = resolveStepDiff(navigation.turnDiffs, message, parsed.toolDisplay ?? '', parsed.args, navigation.workingDir);
+        item.focus = navigation.focus?.messageId === message.messageId ? navigation.focus : undefined;
+        item.actions = (
+          <>
+            {diff && (
+              <Button type="button" variant="ghost" mode="icon" size="sm" className="size-7"
+                title={'Open step diff for ' + diff.path} aria-label={'Open step diff for ' + diff.path} onClick={() => navigation.openDiff(diff)}>
+                <FileDiff aria-hidden className="size-3.5" />
+              </Button>
+            )}
+            <Button type="button" variant="ghost" mode="icon" size="sm" className="size-7"
+              title="Locate in execution" aria-label="Locate in execution" onClick={() => navigation.inspect(message.messageId)}>
+              <ListTodo aria-hidden className="size-3.5" />
+            </Button>
+          </>
+        );
+      }
+      items.push(item);
       return;
     }
     if (message.messageType === 'thinking' && message.content?.trim()) {
@@ -845,7 +884,8 @@ function runsToActivity(
   runs.forEach((run, i) => {
     const isEdge = i === runs.length - 1;
     if (run.kind === 'thinking' || run.kind === 'reply') {
-      pushText(`${prefix}-${run.kind}-${run.messages[0]?.messageId || i}`, joinThoughts(run.messages));
+      pushText(`${prefix}-${run.kind}-${run.messages[0]?.messageId || i}`, joinThoughts(run.messages),
+        run.kind === 'thinking' ? run.messages : undefined);
     } else {
       pushStep(run.message, `${prefix}-${run.message.messageId || 'step'}-${i}`, live && isEdge);
     }
@@ -873,23 +913,8 @@ export const IntermediateSteps = memo(function IntermediateSteps({ steps, agents
   const live = isActive && !hasTerminalStatus;
 
   return (
-    <div className="flex items-start gap-3 py-1">
-      <AgentAvatar
-        name={primarySender}
-        agentType={primaryAgent?.agentType}
-        size={21}
-        className="mt-0.5 shrink-0"
-      />
-      <div className="min-w-0 flex-1 py-0.5 space-y-1.5">
-        {primarySender && (
-          <div className="flex items-baseline gap-2 select-none mb-0.5">
-            <span className="text-sm font-medium text-foreground tracking-tight">
-              {primarySender}
-            </span>
-          </div>
-        )}
-        <TraceActivity steps={renderableSteps} live={live} multiAgent={(agents?.length ?? 0) > 1} />
-      </div>
-    </div>
+    <AgentTranscriptRow name={primarySender} agentType={primaryAgent?.agentType} className="py-2">
+      <TraceActivity steps={renderableSteps} live={live} multiAgent={(agents?.length ?? 0) > 1} />
+    </AgentTranscriptRow>
   );
 });

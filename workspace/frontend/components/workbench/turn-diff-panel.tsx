@@ -1,9 +1,9 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, FileDiff, Loader2 } from 'lucide-react';
+import { ArrowLeft, FileDiff, Loader2, MessageSquare } from 'lucide-react';
 import { DiffBlock } from '@/components/chat/diff-block';
-import type { TurnDiffSelection } from '@/components/layout/layout-context';
+import { useLayout, type TurnDiffSelection } from '@/components/layout/layout-context';
 import { workspaceApi } from '@/lib/api';
 import { useWorkspace } from '@/lib/workspace-context';
 import { Button } from '@/components/ui/button';
@@ -24,6 +24,8 @@ export function TurnDiffPanel({
 }) {
   const { agentName, files, path: selectedPath, sessionId, turnId } = selection;
   const { workspaceId } = useWorkspace();
+  const { revealTranscript } = useLayout();
+  const sourceMessageId = selection.stepMessageId ?? selection.sourceMessageId;
   const scrollRef = useRef<HTMLDivElement>(null);
   const positionKey = JSON.stringify([workspaceId, sessionId, turnId, selectedPath]);
   const [attempt, setAttempt] = useState(0);
@@ -71,12 +73,20 @@ export function TurnDiffPanel({
           <span>Execution</span>
         </Button>
         <span className="truncate border-l border-border pl-2 font-medium text-foreground" title={agentName}>{agentName}</span>
-        {onWorkingTree && <Button type="button" size="sm" variant="ghost" className="ml-auto h-6" onClick={onWorkingTree}>Working tree</Button>}
+        <div className="ml-auto flex shrink-0 items-center">
+          {sourceMessageId && (
+            <Button type="button" size="sm" mode="icon" variant="ghost" title="View in conversation" aria-label="View in conversation"
+              className="size-7" onClick={() => revealTranscript(sessionId, sourceMessageId)}>
+              <MessageSquare aria-hidden className="size-3.5" />
+            </Button>
+          )}
+          {onWorkingTree && <Button type="button" size="sm" variant="ghost" className="h-7" onClick={onWorkingTree}>Working tree</Button>}
+        </div>
       </div>
       <Tabs
         value={selectedPath}
         activationMode="manual"
-        onValueChange={(path) => onSelect({ ...selection, path })}
+        onValueChange={(path) => onSelect({ ...selection, path, stepMessageId: path === selectedPath ? selection.stepMessageId : undefined })}
         className="flex min-h-0 flex-1 flex-col"
       >
         <TabsList aria-label="Files from this execution" className="shrink-0 border-b border-border bg-card px-3">

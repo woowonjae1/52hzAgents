@@ -14,6 +14,7 @@ import type { TurnChangesMetadata } from '@/lib/types';
 
 interface TurnChangesCapsuleProps {
   channelId: string;
+  sourceMessageId?: string;
   agentName: string;
   turnChanges: TurnChangesMetadata;
   className?: string;
@@ -21,6 +22,7 @@ interface TurnChangesCapsuleProps {
 
 export function TurnChangesCapsule({
   channelId,
+  sourceMessageId,
   agentName,
   turnChanges,
   className,
@@ -60,7 +62,7 @@ export function TurnChangesCapsule({
   const files = turnChanges?.changes || [];
   const inspectInStudio = (path?: string) => {
     if (path && turnChanges.turn_id) {
-      openTurnDiff({ sessionId: channelId, turnId: turnChanges.turn_id, agentName, files, path });
+      openTurnDiff({ sessionId: channelId, turnId: turnChanges.turn_id, agentName, files, path, sourceMessageId });
     }
   };
   const fileCount = turnChanges?.file_count || files.length;

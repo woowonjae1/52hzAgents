@@ -6,7 +6,7 @@ import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuIte
 import { Hint } from '@/components/ui/hint';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { Message, MessageContent, MessageFooter, MessageHeader } from '@/components/ui/ai-elements';
+import { Message, MessageFooter } from '@/components/ui/ai-elements';
 import { Copy, Check, X, User, GitBranch, AlertCircle, Quote, FileCode, RotateCw } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { copyWithToast } from '@/lib/desktop';
@@ -15,6 +15,7 @@ import { memo, useCallback, useMemo, useState } from 'react';
 import type { WorkspaceMessage, WorkspaceAgent } from '@/lib/types';
 import { ContextMenu, ContextMenuTrigger, ContextMenuContent, ContextMenuItem, ContextMenuSeparator } from '@/components/ui/context-menu';
 import { deriveIdentityColor } from '@/lib/identity-colors';
+import { AgentTranscriptRow } from './agent-transcript-row';
 import { AgentAvatar } from '@/components/agents/agent-avatar';
 import { MarkdownContent } from './markdown-content';
 import { executionKind } from './message-kinds';
@@ -468,34 +469,20 @@ export const ChatMessage = memo(function ChatMessage({
             isLast && 'motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 motion-safe:duration-150',
           )}
         >
-      <MessageContent className="gap-1.5">
-        {/* Identity Header */}
-        {!hideHeader && (
-          <MessageHeader className="mb-1.5 leading-none select-none">
-            <div className="flex items-center gap-1.5 font-medium text-foreground">
-              <AgentAvatar
-                name={message.senderName}
-                agentType={agent?.agentType}
-                size={21}
-                className="rounded-full"
-              />
-              <span className="text-sm font-semibold">{message.senderName}</span>
-            </div>
+      <AgentTranscriptRow name={message.senderName} agentType={agent?.agentType} hideHeader={hideHeader}
+        meta={
+          <>
             {(() => {
               const handoffFrom = (message.metadata?.handoff_from || message.metadata?.previous_agent || message.metadata?.delegated_from || message.metadata?.handed_off_by) as string | undefined;
-              if (!handoffFrom) return null;
-              return (
-                <span className="inline-flex items-center gap-1 text-3xs text-foreground-extra-muted bg-surface2 px-1.5 py-0.5 rounded border border-border/50 font-mono">
-                  <span>Handed off by @{handoffFrom}</span>
+              return handoffFrom && (
+                <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+                  Handed off by @{handoffFrom}
                 </span>
               );
             })()}
-            {timestamp && (
-              <span className="ml-auto tabular-nums">{timestamp}</span>
-            )}
-          </MessageHeader>
-        )}
-
+            {timestamp && <time className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">{timestamp}</time>}
+          </>
+        }>
         <div className="w-full min-w-0 space-y-2">
 
           {/* 1. Collapsible Reasoning (o1 / o3 style - Top of message body) */}
@@ -683,6 +670,7 @@ export const ChatMessage = memo(function ChatMessage({
           {/* Agent Turn Code Changes Capsule & Rollback */}
           {message.metadata?.turn_changes && (
             <TurnChangesCapsule
+              sourceMessageId={message.messageId}
               channelId={message.sessionId}
               agentName={message.senderName}
               turnChanges={message.metadata.turn_changes}
@@ -744,7 +732,7 @@ export const ChatMessage = memo(function ChatMessage({
                   // It tracks the wrapper's horizontal padding, so it went to 13
                   // while the hover plate added `px-3` and back to 10 now that
                   // the plate is gone.
-                  : 'absolute start-0 end-0 bottom-0 opacity-0 pointer-events-none group-hover/agentmsg:opacity-100 group-hover/agentmsg:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto',
+                  : 'absolute start-9 end-0 bottom-0 opacity-0 pointer-events-none group-hover/agentmsg:opacity-100 group-hover/agentmsg:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto',
               )}
             >
               <MessageActions
@@ -757,7 +745,7 @@ export const ChatMessage = memo(function ChatMessage({
             </MessageFooter>
           )}
         </div>
-      </MessageContent>
+      </AgentTranscriptRow>
     </Message>
     </ContextMenuTrigger>
     <ContextMenuContent className="w-60">

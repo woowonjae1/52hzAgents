@@ -45,7 +45,7 @@ import { useGitStatus } from '@/lib/use-git-status';
 import { getSnapshot, currentModelFor, rememberedModel } from '@/lib/agent-model-store';
 import { threadAgentMode } from '@/lib/agent-profiles';
 import { useAgentTurns } from '@/lib/use-agent-turns';
-import { TRANSCRIPT_REVEAL_EVENT } from './chat-messages';
+import { indexTurnDiffs, type ExecutionFocus } from './execution-navigation';
 import { deduplicateAndSortMessages, eventToMessage, stripAddressPrefix } from '@/lib/types';
 import type { WorkspaceMessage } from '@/lib/types';
 import { conversationFilename, downloadTextFile, messagesToMarkdown } from '@/lib/export-markdown';
@@ -82,6 +82,7 @@ export function ChatView({ activityTarget, onCloseTask }: { activityTarget?: HTM
   }, [currentSessionId]);
 
   const [projectWorkspaceOpen, setProjectWorkspaceOpen] = useState(false);
+  const chatPane = useRef<HTMLDivElement>(null);
   const {
     isMobile,
     openMobileList,
@@ -91,6 +92,8 @@ export function ChatView({ activityTarget, onCloseTask }: { activityTarget?: HTM
     turnDiff,
     openTurnDiff,
     clearTurnDiff,
+    transcriptReveal,
+    revealTranscript,
     isSidebarOpen,
     sidebarToggle,
     openNewThread,
@@ -488,20 +491,29 @@ export function ChatView({ activityTarget, onCloseTask }: { activityTarget?: HTM
     return () => window.clearTimeout(timeout);
   }, [displayMessages, pendingActions]);
 
-  const [revealTarget, setRevealTarget] = useState<{ sessionId: string | null; messageId: string } | null>(null);
+  const [transcriptFocus, setTranscriptFocus] = useState<{ sessionId: string; focus: ExecutionFocus } | null>(null);
+  const lastReveal = useRef<typeof transcriptReveal>(null);
   const revealActivity = useCallback((messageId: string) => {
-    if (isMobile || onCloseTask) setActiveRightTab(null);
+    if (currentSessionId) revealTranscript(currentSessionId, messageId);
+  }, [currentSessionId, revealTranscript]);
+  useEffect(() => {
+    if (!transcriptReveal || transcriptReveal.sessionId !== currentSessionId || lastReveal.current === transcriptReveal) return;
+    lastReveal.current = transcriptReveal;
+    if (isMobile || (chatPane.current && getComputedStyle(chatPane.current).visibility === 'hidden')) {
+      setActiveRightTab(null);
+    }
     closeFilter();
     setShowAllSteps(true);
-    setRevealTarget({ sessionId: currentSessionId, messageId });
-  }, [closeFilter, currentSessionId, isMobile, onCloseTask, setActiveRightTab]);
-  useEffect(() => {
-    if (!revealTarget || revealTarget.sessionId !== currentSessionId) return;
-    const frame = requestAnimationFrame(() => {
-      window.dispatchEvent(new CustomEvent(TRANSCRIPT_REVEAL_EVENT, { detail: { messageId: revealTarget.messageId } }));
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [revealTarget, currentSessionId]);
+    setTranscriptFocus({ sessionId: transcriptReveal.sessionId, focus: transcriptReveal });
+  }, [transcriptReveal, currentSessionId, isMobile, closeFilter, setActiveRightTab]);
+
+  const [executionFocus, setExecutionFocus] = useState<{ sessionId: string | null; focus: ExecutionFocus } | null>(null);
+  const inspectStep = useCallback((messageId: string) => {
+    setExecutionFocus({ sessionId: currentSessionId, focus: { messageId } });
+    setSelectedAgentName(null);
+    setActiveRightTab('activity');
+  }, [currentSessionId, setSelectedAgentName, setActiveRightTab]);
+  const turnDiffs = useMemo(() => indexTurnDiffs(displayMessages), [displayMessages]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -911,6 +923,10 @@ export function ChatView({ activityTarget, onCloseTask }: { activityTarget?: HTM
       messages={isDM ? [] : displayMessages}
       pending={isDM ? [] : pendingActions}
       selectedDiff={turnDiff}
+      turnDiffs={turnDiffs}
+      workingDir={currentSessionWorkingDir}
+      active={activeRightTab === 'activity' && isStudioOpen}
+      focus={executionFocus?.sessionId === currentSessionId ? executionFocus.focus : null}
       onOpenDiff={openTurnDiff}
       onReveal={revealActivity}
       onOpenAgents={openAgentRecovery}
@@ -918,7 +934,7 @@ export function ChatView({ activityTarget, onCloseTask }: { activityTarget?: HTM
   );
 
   return (
-    <div className="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-background">
+    <div ref={chatPane} className="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-background">
       {activityTarget && createPortal(activity, activityTarget)}
       <ChannelHeader
         key={currentSessionId}
@@ -1103,6 +1119,9 @@ export function ChatView({ activityTarget, onCloseTask }: { activityTarget?: HTM
             onRegenerate={handleRegenerateMessage}
             onQuoteReply={handleQuoteReply}
             onReusePrompt={handleReusePrompt}
+            focus={transcriptFocus?.sessionId === currentSessionId ? transcriptFocus.focus : null}
+            inspectStep={inspectStep}
+            turnDiffs={turnDiffs}
             className="flex-1 overflow-y-auto px-4 lg:px-8 py-4"
           />
           </>
@@ -1183,8 +1202,8 @@ export function ChatView({ activityTarget, onCloseTask }: { activityTarget?: HTM
           />
         )}
       </div>
-      {isMobile && activeRightTab === 'activity' && (
-        <div className="absolute inset-0 z-20 flex flex-col bg-background">
+      {isMobile && (
+        <div hidden={activeRightTab !== 'activity'} className={cn('absolute inset-0 z-20 flex flex-col bg-background', activeRightTab !== 'activity' && 'hidden')}>
           <div className="flex shrink-0 items-center gap-2 border-b border-border px-2 py-1.5">
             <Button type="button" size="sm" variant="ghost" onClick={() => setActiveRightTab(null)}>
               <ArrowLeft className="size-3.5" /> Conversation

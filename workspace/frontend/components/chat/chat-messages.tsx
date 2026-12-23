@@ -7,7 +7,7 @@ import { ThinkingMessage } from './thinking-message';
 import { executionKind, isExecutionStep, isThinkingText } from './message-kinds';
 import { isApprovalExpired } from './approval-expiry';
 import { WorkingIndicator } from './working-indicator';
-import { AgentAvatar } from '@/components/agents/agent-avatar';
+import { AgentTranscriptRow } from './agent-transcript-row';
 import { Button } from '@/components/ui/button';
 import { ArrowDown, CornerUpLeft } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -16,23 +16,11 @@ import { flushSync } from 'react-dom';
 import { PreviewRail, type PreviewRailItem } from '@/components/motion/preview-rail';
 import { deduplicateAndSortMessages } from '@/lib/types';
 import type { WorkspaceMessage, WorkspaceAgent } from '@/lib/types';
-import { useLayout } from '@/components/layout/layout-context';
+import { useLayout, type TurnDiffSelection } from '@/components/layout/layout-context';
+import { TranscriptExecutionContext, type ExecutionFocus } from './execution-navigation';
 import { useWorkspace } from '@/lib/workspace-context';
 
 const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
-
-/**
- * "Show me this message in the thread."
- *
- * Dispatched by the trace panel when a step is clicked. It carries a
- * `messageId` and nothing else: only this component knows how the transcript
- * is grouped and virtualised, so only it can turn an id into a scroll
- * position. An event rather than shared state because the two panels are
- * siblings with no common owner below the shell, and because the correct
- * behaviour when the message is outside the loaded window is to do nothing —
- * which a listener expresses for free.
- */
-export const TRANSCRIPT_REVEAL_EVENT = 'transcript:reveal';
 
 // ── Message Grouping ──
 
@@ -98,16 +86,21 @@ interface ChatMessagesProps {
   onRegenerate?: (message: WorkspaceMessage) => void;
   onQuoteReply?: (message: WorkspaceMessage, recipient?: string) => void;
   onReusePrompt?: (message: WorkspaceMessage) => void;
+  focus: ExecutionFocus | null;
+  inspectStep: (messageId: string) => void;
+  turnDiffs: ReadonlyMap<string, TurnDiffSelection>;
 }
 
 const sessionScrollPositions = new Map<string, number>();
 
-export function ChatMessages({ messages, agents, showAllSteps, className, scrollKey, loadOlder, hasOlder, loadingOlder, workingDir, onRegenerate, onQuoteReply, onReusePrompt }: ChatMessagesProps) {
+export function ChatMessages({ messages, agents, showAllSteps, className, scrollKey, loadOlder, hasOlder, loadingOlder, workingDir, onRegenerate, onQuoteReply, onReusePrompt, focus, inspectStep, turnDiffs }: ChatMessagesProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [showScrollBtn, setShowScrollBtn] = useState(false);
   const [unseenCount, setUnseenCount] = useState(0);
   const [returnPosition, setReturnPosition] = useState<{ sessionId: string | null; offset: number } | null>(null);
 
+  const lastFocus = useRef<ExecutionFocus | null>(null);
+  const [dismissedFocus, setDismissedFocus] = useState<ExecutionFocus | null>(null);
   const prevLengthRef = useRef(0);
   // Track first/last message identity to distinguish prepend (older history
   // loaded at the top) from append (new message at the bottom).
@@ -188,6 +181,7 @@ export function ChatMessages({ messages, agents, showAllSteps, className, scroll
   }, [realMessages, showAllSteps]);
 
   const { activeSessionIds } = useWorkspace();
+  const { openTurnDiff } = useLayout();
   const currentSessionId = messages.length > 0 ? messages[0].sessionId : null;
   const isChannelActive = currentSessionId ? activeSessionIds.has(currentSessionId) : false;
 
@@ -608,43 +602,22 @@ export function ChatMessages({ messages, agents, showAllSteps, className, scroll
     return () => ro.disconnect();
   }, [scrollToBottom]);
 
-  /*
-    Reveal a message the trace panel pointed at.
-  */
+  const activeFocus = focus === dismissedFocus ? null : focus;
+  const focusedGroupIndex = activeFocus ? groups.findIndex((group) => {
+    const id = activeFocus.messageId;
+    if (group.type === 'chat') return group.message.messageId === id || group.steps?.some((step) => step.messageId === id);
+    if (group.type === 'thinking' || group.type === 'steps') return group.messages.some((message) => message.messageId === id);
+    return group.type === 'speech_act' && group.message.messageId === id;
+  }) : -1;
   useEffect(() => {
-    const onReveal = async (e: Event) => {
-      const id = (e as CustomEvent<{ messageId?: string }>).detail?.messageId;
-      if (!id) return;
-      let index = groups.findIndex((g) =>
-        g.type === 'chat'
-          ? g.message.messageId === id || g.steps?.some((st) => st.messageId === id)
-          : g.type === 'thinking' || g.type === 'steps'
-            ? g.messages.some((m) => m.messageId === id)
-            : g.type === 'speech_act'
-              ? g.message.messageId === id
-              : false,
-      );
-      if (index < 0 && hasOlder && loadOlder) {
-        await loadOlder();
-        index = groups.findIndex((g) =>
-          g.type === 'chat'
-            ? g.message.messageId === id || g.steps?.some((st) => st.messageId === id)
-            : g.type === 'thinking' || g.type === 'steps'
-              ? g.messages.some((m) => m.messageId === id)
-              : g.type === 'speech_act'
-                ? g.message.messageId === id
-                : false,
-        );
-      }
-      if (index < 0) return;
-      const offset = containerRef.current?.scrollTop ?? 0;
-      setReturnPosition((previous) => previous?.sessionId === currentSessionId ? previous : { sessionId: currentSessionId, offset });
-      userScrolledUpRef.current = true; // a deliberate jump is not "tailing"
-      virtualizer.scrollToIndex(index, { align: 'center' });
-    };
-    window.addEventListener(TRANSCRIPT_REVEAL_EVENT, onReveal);
-    return () => window.removeEventListener(TRANSCRIPT_REVEAL_EVENT, onReveal);
-  }, [groups, virtualizer, hasOlder, loadOlder, currentSessionId]);
+    if (!activeFocus || focusedGroupIndex < 0 || lastFocus.current === activeFocus) return;
+    lastFocus.current = activeFocus;
+    const offset = containerRef.current?.scrollTop ?? 0;
+    setReturnPosition((previous) => previous?.sessionId === currentSessionId ? previous : { sessionId: currentSessionId, offset });
+    settlingRef.current = false;
+    userScrolledUpRef.current = true;
+    virtualizer.scrollToIndex(focusedGroupIndex, { align: 'center' });
+  }, [activeFocus, focusedGroupIndex, virtualizer, currentSessionId]);
 
   /*
     Which tick is lit. Derived during render from the rows the virtualizer has
@@ -669,7 +642,11 @@ export function ChatMessages({ messages, agents, showAllSteps, className, scroll
     return nearestId;
   })();
 
+  const execution = useMemo(() => ({ focus: activeFocus, inspect: inspectStep, openDiff: openTurnDiff, turnDiffs, workingDir }),
+    [activeFocus, inspectStep, openTurnDiff, turnDiffs, workingDir]);
+
   return (
+    <TranscriptExecutionContext.Provider value={execution}>
     <div className="relative flex-1 min-h-0">
       <PreviewRail
         items={railItems.length > 8 ? railItems : []}
@@ -793,24 +770,9 @@ export function ChatMessages({ messages, agents, showAllSteps, className, scroll
                     if (alreadyReporting) return null;
 
                     return (
-                      <div className="flex items-start gap-3 py-1">
-                        <AgentAvatar
-                          name={pendingName}
-                          agentType={pendingAgent?.agentType}
-                          size={32}
-                          square
-                          className="mt-1 shrink-0"
-                        />
-                        <div className="flex items-baseline gap-2 py-1.5 min-w-0">
-                          <span className="text-xs font-semibold text-foreground truncate">{pendingName}</span>
-                          <WorkingIndicator
-                            label="Starting"
-                            startTime={
-                              pending?.createdAt ? new Date(pending.createdAt).getTime() : undefined
-                            }
-                          />
-                        </div>
-                      </div>
+                      <AgentTranscriptRow name={pendingName} agentType={pendingAgent?.agentType} className="py-2">
+                        <WorkingIndicator label="Starting" startTime={pending?.createdAt ? Date.parse(pending.createdAt) : undefined} />
+                      </AgentTranscriptRow>
                     );
                   })()}
                 </div>
@@ -822,6 +784,8 @@ export function ChatMessages({ messages, agents, showAllSteps, className, scroll
             return (
               <div
                 key={groupKey(group, index)}
+                data-transcript-focus={focusedGroupIndex === index ? 'true' : undefined}
+                className={focusedGroupIndex === index ? 'rounded-lg bg-selection/55' : undefined}
                 ref={measureRow}
                 data-index={index}
                 style={{
@@ -924,6 +888,7 @@ export function ChatMessages({ messages, agents, showAllSteps, className, scroll
               userScrolledUpRef.current = true;
               virtualizer.scrollToOffset(returnPosition.offset);
               setReturnPosition(null);
+              setDismissedFocus(focus);
             }}>
             <CornerUpLeft className="size-3.5" /> Previous position
           </Button>
@@ -949,5 +914,6 @@ export function ChatMessages({ messages, agents, showAllSteps, className, scroll
         </div>
       )}
     </div>
+    </TranscriptExecutionContext.Provider>
   );
 }

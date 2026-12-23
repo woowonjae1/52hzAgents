@@ -1,7 +1,7 @@
 'use client';
 
 import { Brain, ChevronRight, Copy, Check } from 'lucide-react';
-import { useId, useState } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import { AgentDisclosure } from '@/components/agents/agent-disclosure';
 import { copyWithToast } from '@/lib/desktop';
 import { MarkdownContent } from '@/components/chat/markdown-content';
@@ -16,6 +16,8 @@ export interface ReasoningProps {
   startTime?: number;
   defaultExpanded?: boolean;
   className?: string;
+  actions?: ReactNode;
+  reveal?: object | null;
 }
 
 export function Reasoning({
@@ -25,10 +27,13 @@ export function Reasoning({
   startTime,
   defaultExpanded = false,
   className,
+  actions,
+  reveal,
 }: ReasoningProps) {
   const [copied, setCopied] = useState(false);
 
   const [expanded, setExpanded] = useState(defaultExpanded);
+  useEffect(() => { if (reveal) setExpanded(true); }, [reveal]);
   const contentId = useId();
   const elapsed = useElapsedFrom(isStreaming ? startTime : null, isStreaming);
   const duration = isStreaming ? elapsed : durationMs && durationMs > 0 ? formatElapsed(durationMs) : null;
@@ -61,6 +66,7 @@ export function Reasoning({
           {duration && <span className="text-xs font-normal tabular-nums">{duration}</span>}
           {content && <ChevronRight aria-hidden className={cn('size-3 shrink-0 motion-safe:transition-transform', expanded && 'rotate-90')} />}
         </button>
+        {actions}
         {expanded && content && (
           <button type="button" onClick={handleCopy} title="Copy reasoning text" aria-label="Copy reasoning text"
             className="grid size-6 shrink-0 place-items-center rounded text-muted-foreground hover:bg-muted hover:text-foreground">

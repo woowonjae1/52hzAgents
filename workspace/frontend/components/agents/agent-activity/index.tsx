@@ -134,6 +134,7 @@ function ActivityList({
   defaultOpen = false,
   onOpenChange,
   collapseOnComplete = true,
+  followLive = true,
   activeLabel,
   summary,
   renderWorkingStatus,
@@ -157,13 +158,14 @@ function ActivityList({
   });
   const working = status === "working";
   const expanded = working || currentOpen;
+  const following = working && followLive;
   const contentType = items.length
     ? getContentType(items)
     : (initialContentType ?? "mixed");
   const cappedHeight = Math.min(contentHeight, Math.max(0, maxHeight));
   const viewportHeight = cappedHeight;
   const capped = contentHeight > maxHeight;
-  const streamOffset = working
+  const streamOffset = following
     ? Math.min(0, viewportHeight - contentHeight)
     : 0;
 
@@ -196,7 +198,7 @@ function ActivityList({
   const liveLabel = activeLabel ?? getActiveLabel(contentType);
   const completedSummary = summary ?? getSummary(contentType, items, duration);
   const maskImage = capped
-    ? working
+    ? following
       ? "linear-gradient(to bottom, transparent, black 12px)"
       : "linear-gradient(to bottom, transparent, black 12px, black calc(100% - 12px), transparent)"
     : undefined;
@@ -255,7 +257,7 @@ function ActivityList({
           ref={viewportRef}
           className={cn(
             "scrollbar-hide pr-1",
-            capped && expanded && !working ? "overflow-y-auto" : "overflow-y-hidden",
+            capped && expanded && !following ? "overflow-y-auto" : "overflow-y-hidden",
           )}
           style={{ height: viewportHeight, maskImage, WebkitMaskImage: maskImage }}
         >

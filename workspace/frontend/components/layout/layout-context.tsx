@@ -38,6 +38,8 @@ export interface TurnDiffSelection {
   agentName: string;
   files: TurnFileChange[];
   path: string;
+  sourceMessageId?: string;
+  stepMessageId?: string;
 }
 
 const RESTORABLE_RIGHT_TABS = new Set<string>(['activity', 'diff', 'terminal']);
@@ -76,6 +78,8 @@ interface LayoutState {
   lastReviewedDiff: TurnDiffSelection | null;
   openTurnDiff: (selection: TurnDiffSelection) => void;
   clearTurnDiff: () => void;
+  transcriptReveal: { sessionId: string; messageId: string } | null;
+  revealTranscript: (sessionId: string, messageId: string) => void;
   agentConnectOpen: boolean;
   setAgentConnectOpen: (open: boolean) => void;
   openAgentConnect: () => void;
@@ -208,6 +212,10 @@ export function LayoutProvider({ children }: { children: ReactNode }) {
     setActiveRightTab('diff');
   }, [isDetailExpanded, setActiveRightTab, workspaceId]);
   const clearTurnDiff = useCallback(() => setDiffSelection(null), []);
+  const [transcriptReveal, setTranscriptReveal] = useState<LayoutState['transcriptReveal']>(null);
+  const revealTranscript = useCallback((sessionId: string, messageId: string) => {
+    setTranscriptReveal({ sessionId, messageId });
+  }, []);
 
   const [agentConnectOpen, setAgentConnectOpen] = useState(false);
   const openAgentConnect = useCallback(() => setAgentConnectOpen(true), []);
@@ -316,6 +324,8 @@ export function LayoutProvider({ children }: { children: ReactNode }) {
     lastReviewedDiff,
     openTurnDiff,
     clearTurnDiff,
+    transcriptReveal,
+    revealTranscript,
     agentConnectOpen,
     setAgentConnectOpen,
     openAgentConnect,
@@ -326,7 +336,7 @@ export function LayoutProvider({ children }: { children: ReactNode }) {
     openSettings,
     selectedAgentName, isAgentPanelOpen, mobilePane, openMobileDetail,
     openMobileList, projectDetailOpen, isDetailExpanded, toggleDetailExpanded,
-    activeRightTab, setActiveRightTab, turnDiff, lastReviewedDiff, openTurnDiff, clearTurnDiff,
+    activeRightTab, setActiveRightTab, turnDiff, lastReviewedDiff, openTurnDiff, clearTurnDiff, transcriptReveal, revealTranscript,
     agentConnectOpen, openAgentConnect, openNewThread,
   ]);
 

@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { copyWithToast } from "@/lib/desktop";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { EASE_OUT, SPRING_LAYOUT } from "@/lib/ease";
 import { cn } from "@/lib/utils";
 import type {
@@ -182,6 +182,13 @@ function ActionIcon({ action }: { action: string }) {
 
 export function ToolRow({ item, defaultOpen = false }: { item: AgentActivityTool; defaultOpen?: boolean }) {
   const [open, setOpen] = useState(defaultOpen);
+  const rowRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!item.focus) return;
+    setOpen(true);
+    const frame = requestAnimationFrame(() => rowRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
+    return () => cancelAnimationFrame(frame);
+  }, [item.focus]);
   const action = item.action.charAt(0).toUpperCase() + item.action.slice(1);
   const failed = item.status === "failed" || item.status === "blocked";
   const target = typeof item.target === "string" ? item.target : "";
@@ -191,7 +198,8 @@ export function ToolRow({ item, defaultOpen = false }: { item: AgentActivityTool
   const expandable = item.detail != null;
   const Row = expandable ? "button" : "div";
   return (
-    <div className="group/tool min-w-0">
+    <div ref={rowRef} data-execution-step-focus={item.focus ? "true" : undefined}
+      className={cn("group/tool min-w-0 rounded-md", item.focus && "bg-selection")}>
       <div className="flex min-w-0 items-center gap-1">
         <Row
           {...(expandable ? { type: "button" as const, "aria-expanded": open, onClick: () => setOpen(!open) } : {})}
@@ -221,6 +229,7 @@ export function ToolRow({ item, defaultOpen = false }: { item: AgentActivityTool
           {typeof item.deletions === "number" && <span className="text-xs tabular-nums text-status-danger">−{item.deletions}</span>}
           {expandable && <ChevronRight aria-hidden className={cn("size-3 shrink-0 motion-safe:transition-transform", open && "rotate-90")} />}
         </Row>
+        {item.actions}
         {copyValue && (
           <button
             type="button"

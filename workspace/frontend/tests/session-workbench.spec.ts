@@ -6,6 +6,15 @@ test('session workbench links each agent’s execution to its own diff', async (
   const timestamp = (seconds: number) => new Date(start + seconds * 1_000).toISOString();
   const events = [
     {
+      event_id: 'codex-reasoning',
+      target: `channel/${channel}`,
+      source: 'codex',
+      type: 'workspace.message',
+      timestamp: timestamp(0.5),
+      payload: { sender_type: 'agent', sender_name: 'codex', message_type: 'thinking', content: 'Check the validation branches before editing.' },
+      metadata: { turn_id: 'turn-codex' },
+    },
+    {
       event_id: 'edit-codex',
       target: `channel/${channel}`,
       source: 'codex',
@@ -15,6 +24,7 @@ test('session workbench links each agent’s execution to its own diff', async (
       metadata: {
         tool_name: 'Edit',
         tool_call_id: 'validate-edit',
+        turn_id: 'turn-codex',
         tool_args: { file_path: 'src/validate.ts' },
         tool_status: 'running',
       },
@@ -29,8 +39,23 @@ test('session workbench links each agent’s execution to its own diff', async (
       metadata: {
         tool_name: 'Edit',
         tool_call_id: 'validate-edit',
+        turn_id: 'turn-codex',
         tool_status: 'ok',
         tool_output: 'Updated the account validation check.',
+      },
+    },
+    {
+      event_id: 'write-opencode',
+      target: `channel/${channel}`,
+      source: 'opencode',
+      type: 'workspace.message',
+      timestamp: timestamp(1.8),
+      payload: { sender_type: 'agent', sender_name: 'opencode', message_type: 'thinking', content: 'Updated validation fixture' },
+      metadata: {
+        tool_name: 'Write',
+        turn_id: 'turn-opencode',
+        tool_args: { file_path: String.raw`C:\projects\demo\src\validate.ts` },
+        tool_status: 'ok',
       },
     },
     ...['codex', 'opencode'].map((agent, index) => ({
@@ -211,7 +236,27 @@ test('session workbench links each agent’s execution to its own diff', async (
   await expect(tool).toHaveAttribute('aria-expanded', 'true');
   await expect(activity.getByText(/"file_path": "src\/validate\.ts"/)).toBeVisible();
   await expect(activity.getByText('Updated the account validation check.', { exact: true })).toBeVisible();
-  await tool.click();
+  const transcript = page.getByRole('main');
+  const transcriptStep = transcript.locator('[data-execution-step-focus="true"]');
+  await activity.getByRole('button', { name: 'View in conversation', exact: true }).click();
+  await expect(transcriptStep).toContainText('Updated the account validation check.');
+  await transcriptStep.getByRole('button', { name: 'Open step diff for src/validate.ts', exact: true }).click();
+  await expect(diff).toContainText('turn-codex output for src/validate.ts');
+  await diff.getByRole('button', { name: 'View in conversation', exact: true }).click();
+  await expect(transcriptStep).toContainText('Updated the account validation check.');
+  await transcriptStep.getByRole('button', { name: 'Locate in execution' }).click();
+  const focusedExecution = activity.locator('[data-execution-focus="true"]');
+  await expect(focusedExecution).toHaveAttribute('data-execution-row', 'edit-codex');
+  await expect(tool).toBeFocused();
+  await focusedExecution.getByRole('button', { name: 'Open step diff for src/validate.ts', exact: true }).click();
+  await expect(diff).toContainText('turn-codex output for src/validate.ts');
+  await diff.getByRole('button', { name: 'Execution', exact: true }).click();
+  await expect(tool).toBeFocused();
+  await activity.getByRole('button', { name: 'Reasoning summary', exact: true }).click();
+  const reasoningGroup = transcript.locator('[data-transcript-focus="true"]');
+  await expect(reasoningGroup).toContainText('Check the validation branches before editing.');
+  await reasoningGroup.getByRole('button', { name: 'Locate reasoning in execution', exact: true }).click();
+  await expect(focusedExecution).toHaveAttribute('data-execution-row', 'codex-reasoning');
   await diffTab.click();
   await expect(diff).toContainText('turn-codex output for src/validate.ts');
   await diff.getByRole('tab', { name: 'validate.ts' }).focus();
@@ -221,10 +266,12 @@ test('session workbench links each agent’s execution to its own diff', async (
   await expect(diff.getByRole('tab', { name: 'validation.md' })).toHaveAttribute('aria-selected', 'true');
   await expect(diff).toContainText('turn-codex output for docs/validation.md');
   await diff.getByRole('button', { name: 'Execution', exact: true }).click();
-  await expect(activity.getByRole('button', { name: 'Open diff for docs/validation.md', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  const docsDiff = activity.getByRole('button', { name: 'Open diff for docs/validation.md', exact: true });
+  await expect(docsDiff).toHaveAttribute('aria-pressed', 'true');
+  await expect(docsDiff).toBeFocused();
 
   await activity.getByRole('button', { name: 'opencode Awaiting approval', exact: true }).click();
-  await activity.getByRole('button', { name: 'Open diff for src/validate.ts', exact: true }).click();
+  await activity.getByRole('button', { name: 'Open step diff for src/validate.ts', exact: true }).click();
   await expect(diff).toContainText('turn-opencode output for src/validate.ts');
   await page.getByRole('button', { name: '1 awaiting review', exact: true }).click();
   await activity.getByRole('button', { name: 'Awaiting approval', exact: true }).click();

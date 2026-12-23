@@ -36,9 +36,10 @@ interface AgentAvatarProps {
   showStatus?: boolean;
   className?: string;
   square?: boolean;
+  tile?: boolean;
 }
 
-export function AgentAvatar({ name = '', agentType, size = 28, status, showStatus = false, className, square = false }: AgentAvatarProps) {
+export function AgentAvatar({ name = '', agentType, size = 28, status, showStatus = false, className, square = false, tile = false }: AgentAvatarProps) {
   const [imgError, setImgError] = useState(false);
   const cleanName = stripAddressPrefix(name).trim();
   const lowercaseName = cleanName.toLowerCase();
@@ -57,7 +58,7 @@ export function AgentAvatar({ name = '', agentType, size = 28, status, showStatu
   const initial = (cleanName || '?').charAt(0).toUpperCase();
   // A real brand mark renders bare; only the generated initial tile is framed.
   const hasBrandMark = Boolean(matchedAgent) && !imgError;
-  const isVariant = Boolean(matchedAgent && lowercaseName !== matchedAgent && cleanName.length > matchedAgent.length);
+  const isVariant = Boolean(!tile && matchedAgent && lowercaseName !== matchedAgent && cleanName.length > matchedAgent.length);
   const variantSuffix = isVariant
     ? cleanName.replace(new RegExp(`^${matchedAgent}[-_]?`, 'i'), '').slice(0, 2).toUpperCase()
     : null;
@@ -74,7 +75,8 @@ export function AgentAvatar({ name = '', agentType, size = 28, status, showStatu
       <div
         className={cn(
           'flex items-center justify-center shrink-0 overflow-hidden',
-          !hasBrandMark && [
+          tile && "rounded-[30%] border border-border bg-muted",
+          !tile && !hasBrandMark && [
             square ? 'rounded-xl' : 'rounded-full',
             'border border-border dark:border-white/[0.1] bg-surface2/90 dark:bg-surface2/80',
           ],
@@ -87,15 +89,15 @@ export function AgentAvatar({ name = '', agentType, size = 28, status, showStatu
             alt={cleanName}
             onError={() => setImgError(true)}
             className={cn(
-              'w-full h-full object-contain',
+              tile ? 'size-[64%] object-contain' : 'w-full h-full object-contain',
               ['cursor', 'openai', 'codex', 'grok', 'xai', 'pi', 'cline', 'kilo', 'opencode', 'copilot'].includes(matchedAgent) && 'dark:invert'
             )}
           />
         ) : (
           <span
-            className="flex h-full w-full items-center justify-center font-bold text-white uppercase tracking-wider"
+            className={cn("flex h-full w-full items-center justify-center font-semibold uppercase", tile ? "text-foreground" : "text-white tracking-wider")}
             style={{
-              background: `linear-gradient(135deg, color-mix(in srgb, ${identityFill} 80%, black) 0%, color-mix(in srgb, ${identityFill} 50%, black) 100%)`,
+              background: tile ? `color-mix(in srgb, ${identityFill} 18%, var(--muted))` : `linear-gradient(135deg, color-mix(in srgb, ${identityFill} 80%, black) 0%, color-mix(in srgb, ${identityFill} 50%, black) 100%)`,
               fontSize: Math.max(9, Math.round(size * 0.42))
             }}
             aria-label={cleanName}

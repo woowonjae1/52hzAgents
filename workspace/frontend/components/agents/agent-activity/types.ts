@@ -39,6 +39,8 @@ export interface AgentActivityTool {
   action: "read" | "edit" | "run" | (string & {});
   target: ReactNode;
   copyValue?: string;
+  actions?: ReactNode;
+  focus?: object;
   additions?: number;
   deletions?: number;
   /** A call that did not succeed draws its action in the danger tone. */
@@ -98,6 +100,7 @@ export interface AgentActivityProps {
   onOpenChange?: (open: boolean) => void;
   /** Collapse the disclosure when status changes from working to complete. */
   collapseOnComplete?: boolean;
+  followLive?: boolean;
   /** Optional label shown while the run is active. */
   activeLabel?: ReactNode;
   /** Optional completed summary. Derived from the item types by default. */

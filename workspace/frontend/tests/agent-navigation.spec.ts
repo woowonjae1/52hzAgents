@@ -169,7 +169,8 @@ test('Agent Team navigation and project selection reuse active sessions', async 
 
   await attention.getByRole('button', { name: /Review claude-architect.* in Architecture Planning/ }).click();
   await expect(page.getByRole('heading', { name: 'Architecture Planning' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Allow once' })).toBeVisible();
+  const approvalInConversation = page.locator('[data-transcript-focus="true"]').getByRole('button', { name: 'Allow once' });
+  await expect(approvalInConversation).toBeVisible();
   await expect(page.getByRole('button', { name: 'Manage thread agents' })).toBeVisible();
 
   const destinations = page.getByRole('navigation', { name: 'Workbench destinations' });

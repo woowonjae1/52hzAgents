@@ -2,7 +2,10 @@
 
 import { memo } from 'react';
 import { Reasoning } from '@/components/ai-elements/reasoning';
-import { AgentAvatar } from '@/components/agents/agent-avatar';
+import { ListTree } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { useTranscriptExecution } from './execution-navigation';
+import { AgentTranscriptRow } from './agent-transcript-row';
 import { MarkdownContent } from './markdown-content';
 import type { WorkspaceMessage, WorkspaceAgent } from '@/lib/types';
 
@@ -24,6 +27,9 @@ function isPlaceholder(text: string): boolean {
 }
 
 export const ThinkingMessage = memo(function ThinkingMessage({ sender, messages, agents, settled = false }: ThinkingMessageProps) {
+  const navigation = useTranscriptExecution();
+  const summaryMessage = messages.find((message) => message.content && !isPlaceholder(message.content) && !message.metadata.reply_preview);
+  const reveal = navigation?.focus && messages.some((message) => message.messageId === navigation.focus?.messageId) ? navigation.focus : null;
   const texts = messages.map((m) => m.content).filter((t) => t && !isPlaceholder(t));
   if (texts.length === 0) return null;
 
@@ -62,48 +68,41 @@ export const ThinkingMessage = memo(function ThinkingMessage({ sender, messages,
   const agent = agents?.find((a) => a.agentName === sender);
 
   return (
-    <div className="py-3.5 group/agentmsg">
-      <div className="flex items-start gap-3">
-        <AgentAvatar
-          name={sender}
-          agentType={agent?.agentType}
-          size={21}
-          className="mt-0.5 shrink-0"
-        />
-        <div className="flex-1 min-w-0 space-y-1.5">
-          <div className="flex items-baseline gap-2 select-none mb-0.5">
-            <span className="text-sm font-medium text-foreground tracking-tight">
-              {sender}
-            </span>
-          </div>
-          {/*
-            A run that is entirely `reply_preview` is the answer arriving early,
-            not reasoning — so it renders as prose, with no "Thought" heading and
-            no disclosure. This path is only reachable while the run is still
-            live: once the real message lands, `chat-messages.tsx` drops these
-            outright, which is what stops the same text appearing twice.
+    <AgentTranscriptRow name={sender} agentType={agent?.agentType} className="group/agentmsg py-2">
+      {/*
+        A run that is entirely `reply_preview` is the answer arriving early,
+        not reasoning — so it renders as prose, with no "Thought" heading and
+        no disclosure. This path is only reachable while the run is still
+        live: once the real message lands, `chat-messages.tsx` drops these
+        outright, which is what stops the same text appearing twice.
 
-            `every`, not `some`: a run holding any genuine reasoning stays in the
-            disclosure. Showing a duplicate is a lesser fault than hiding the
-            model's actual thinking, so the ambiguous case errs that way.
-          */}
-          {isReplyPreview ? (
-            <div className="text-sm leading-relaxed text-foreground">
-              <MarkdownContent content={combinedContent} />
-              {!settled && <span className="streaming-cursor" aria-hidden />}
-            </div>
-          ) : (
-            <Reasoning
-              content={combinedContent}
-              startTime={startTime}
-              durationMs={durationMs}
-              isStreaming={!settled}
-              defaultExpanded={false}
-            />
-          )}
+        `every`, not `some`: a run holding any genuine reasoning stays in the
+        disclosure. Showing a duplicate is a lesser fault than hiding the
+        model's actual thinking, so the ambiguous case errs that way.
+      */}
+      {isReplyPreview ? (
+        <div className="text-sm leading-relaxed text-foreground">
+          <MarkdownContent content={combinedContent} />
+          {!settled && <span className="streaming-cursor" aria-hidden />}
         </div>
-      </div>
-    </div>
+      ) : (
+        <Reasoning
+          content={combinedContent}
+          startTime={startTime}
+          durationMs={durationMs}
+          isStreaming={!settled}
+          defaultExpanded={false}
+          reveal={reveal}
+          actions={navigation && summaryMessage && (
+            <Button type="button" variant="ghost" mode="icon" size="sm" className="size-7"
+              title="Locate reasoning in execution" aria-label="Locate reasoning in execution"
+              onClick={() => navigation.inspect(summaryMessage.messageId)}>
+              <ListTree aria-hidden className="size-3.5" />
+            </Button>
+          )}
+        />
+      )}
+    </AgentTranscriptRow>
   );
 });
 

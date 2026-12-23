@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity, ChevronRight, CircleAlert, CornerDownRight, FileDiff, Files, ListTree, ShieldCheck, ShieldX,
 } from 'lucide-react';
@@ -15,10 +15,11 @@ import {
 import type { AgentTurn } from '@/lib/use-agent-turns';
 import type { WorkspaceAgent, WorkspaceMessage } from '@/lib/types';
 import { cn } from '@/lib/utils';
-import { getStepIcon, parseMessageStep } from './step-parser';
+import { getStepIcon, isPlaceholderThinking, parseMessageStep } from './step-parser';
 import { isAssignmentPlan } from '@/lib/assignments';
 import { executionKind } from './message-kinds';
 import { resolveToolPairs } from './intermediate-steps';
+import { resolveStepDiff, type ExecutionFocus } from './execution-navigation';
 
 interface PendingAction {
   id: string;
@@ -40,6 +41,7 @@ type ActivityRow = {
     summary?: string;
     input?: string;
     output?: string;
+    diff?: TurnDiffSelection;
     status?: TraceStatus;
     Icon: ReturnType<typeof getStepIcon>;
   }
@@ -49,21 +51,26 @@ const timeFormat = new Intl.DateTimeFormat(undefined, {
   hour: '2-digit', minute: '2-digit', second: '2-digit',
 });
 
-function collectActivity(messages: WorkspaceMessage[], pending: PendingAction[]): ActivityRow[] {
+function collectActivity(
+  messages: WorkspaceMessage[],
+  pending: PendingAction[],
+  turnDiffs: ReadonlyMap<string, TurnDiffSelection>,
+  workingDir?: string | null,
+): ActivityRow[] {
   const attentionIds = new Set(pending.map((action) => action.id));
-  const recordedTurns = new Set<string>();
+  const diffBySource = new Map(Array.from(turnDiffs.values()).map((diff) => [diff.sourceMessageId, diff]));
   const approvals = new Map(messages.flatMap((message) => {
     const request = message.metadata.tool_approval_request;
     return request?.approval_id ? [[request.approval_id, message] as const] : [];
   }));
   const rows: ActivityRow[] = [];
   for (const message of resolveToolPairs(messages).slice().reverse()) {
-    const { messageId, senderName, createdAt, metadata, sessionId } = message;
+    const { messageId, senderName, createdAt, metadata } = message;
     const row = { id: messageId, messageId, agentName: senderName, time: createdAt };
     if (message.senderType !== 'agent') {
       const response = metadata.tool_approval_response;
       const request = response && approvals.get(response.approval_id);
-      if (typeof response?.granted === 'boolean' && request?.sessionId === sessionId) {
+      if (typeof response?.granted === 'boolean' && request?.sessionId === message.sessionId) {
         rows.push({
           ...row, kind: 'event', agentName: request.senderName, messageId: request.messageId,
           label: response.granted ? 'Tool approved' : 'Tool denied',
@@ -81,15 +88,12 @@ function collectActivity(messages: WorkspaceMessage[], pending: PendingAction[])
     const kind = executionKind(message);
     const approval = attentionIds.has(messageId);
     const turn = metadata.turn_changes;
-    if (turn?.turn_id && turn.status !== 'rolled_back' && turn.changes?.length && !recordedTurns.has(turn.turn_id)) {
-      recordedTurns.add(turn.turn_id);
-      rows.push({
-        ...row, id: `${messageId}:files`, kind: 'files',
-        changes: { sessionId, agentName: senderName, turnId: turn.turn_id, files: turn.changes },
-      });
+    const change = diffBySource.get(messageId);
+    if (change) {
+      rows.push({ ...row, id: `${messageId}:files`, kind: 'files', changes: change });
     }
     if (!approval && !messageId.startsWith('optimistic-')) {
-      const label = kind === 'reasoning' ? 'Reasoning summary'
+      const label = kind === 'reasoning' && !isPlaceholderThinking(message) ? 'Reasoning summary'
         : kind === 'plan' ? 'Plan updated'
         : kind === 'status' ? message.content.trim().slice(0, 100)
         : kind === 'error' ? 'Execution failed'
@@ -112,6 +116,7 @@ function collectActivity(messages: WorkspaceMessage[], pending: PendingAction[])
       rows.push({
         ...row, kind: 'tool', label, summary,
         input: step.args, output, status, Icon: getStepIcon(step),
+        diff: resolveStepDiff(turnDiffs, message, label, step.args, workingDir),
       });
     }
   }
@@ -129,13 +134,22 @@ const statusStyles = {
 };
 
 function ActivityTool({
-  row,
-  onReveal,
+  row, focus, onReveal, onOpenDiff,
 }: {
   row: Extract<ActivityRow, { kind: 'tool' }>;
+  focus: object | null;
   onReveal: (id: string) => void;
+  onOpenDiff: (selection: TurnDiffSelection) => void;
 }) {
-  const { Icon, input, output, status } = row;
+  const { Icon, input, output, status, diff } = row;
+  const [open, setOpen] = useState(false);
+  useEffect(() => { if (focus) setOpen(true); }, [focus]);
+  const diffAction = diff && (
+    <Button type="button" size="sm" variant="ghost" mode="icon" className="size-7 shrink-0"
+      title={'Open step diff for ' + diff.path} aria-label={'Open step diff for ' + diff.path} onClick={() => onOpenDiff(diff)}>
+      <FileDiff aria-hidden className="size-3.5" />
+    </Button>
+  );
   const statusText = status === 'error' ? 'Unsuccessful' : status === 'pending' ? 'Pending' : status === 'running' ? 'Running' : null;
   const line = (
     <TraceLine status={status}>
@@ -147,20 +161,27 @@ function ActivityTool({
 
   if (!input && !output) {
     return (
-      <Button type="button" variant="ghost" size="sm" onClick={() => onReveal(row.messageId)} className="h-6 max-w-full justify-start gap-1 px-1.5">
-        {line}
-        {statusText && <span className="shrink-0 text-[10px] text-muted-foreground">{statusText}</span>}
-        <CornerDownRight aria-hidden className="size-3 shrink-0" />
-      </Button>
+      <div className="flex min-w-0 items-center">
+        <Button type="button" variant="ghost" size="sm" data-execution-trigger onClick={() => onReveal(row.messageId)}
+          className="h-6 min-w-0 max-w-full flex-1 justify-start gap-1 px-1.5">
+          {line}
+          {statusText && <span className="shrink-0 text-[10px] text-muted-foreground">{statusText}</span>}
+          <CornerDownRight aria-hidden className="size-3 shrink-0" />
+        </Button>
+        {diffAction}
+      </div>
     );
   }
 
   return (
-    <TraceCollapsible className="min-w-0 flex-1">
-      <TraceCollapsibleTrigger className="w-full justify-start">
-        {line}
-        {statusText && <span className="ml-auto shrink-0 text-[10px] text-muted-foreground">{statusText}</span>}
-      </TraceCollapsibleTrigger>
+    <TraceCollapsible open={open} onOpenChange={setOpen} className="min-w-0 flex-1">
+      <div className="flex min-w-0 items-center">
+        <TraceCollapsibleTrigger data-execution-trigger className="min-w-0 flex-1 justify-start">
+          {line}
+          {statusText && <span className="ml-auto shrink-0 text-[10px] text-muted-foreground">{statusText}</span>}
+        </TraceCollapsibleTrigger>
+        {diffAction}
+      </div>
       <TraceCollapsibleContent className="select-text">
         {input && (
           <div className="space-y-1">
@@ -183,7 +204,7 @@ function ActivityTool({
 }
 
 export function SessionActivity({
-  agents, participants, turns, messages, pending, selectedDiff, onOpenDiff, onReveal, onOpenAgents,
+  agents, participants, turns, messages, pending, selectedDiff, turnDiffs, workingDir, active, focus, onOpenDiff, onReveal, onOpenAgents,
 }: {
   agents: WorkspaceAgent[];
   participants: string[];
@@ -191,11 +212,19 @@ export function SessionActivity({
   messages: WorkspaceMessage[];
   pending: PendingAction[];
   selectedDiff: TurnDiffSelection | null;
+  turnDiffs: ReadonlyMap<string, TurnDiffSelection>;
+  workingDir?: string | null;
+  active: boolean;
+  focus: ExecutionFocus | null;
   onOpenDiff: (selection: TurnDiffSelection) => void;
   onReveal: (id: string) => void;
   onOpenAgents: () => void;
 }) {
-  const rows = useMemo(() => collectActivity(messages, pending), [messages, pending]);
+  const rows = useMemo(() => collectActivity(messages, pending, turnDiffs, workingDir), [messages, pending, turnDiffs, workingDir]);
+  const log = useRef<HTMLDivElement>(null);
+  const previousActive = useRef(false);
+  const handledFocus = useRef<ExecutionFocus | null>(null);
+  const [target, setTarget] = useState<{ rowId: string; path?: string; openTool?: boolean } | null>(null);
   const [agentFilter, setAgentFilter] = useState<string | null>(null);
   const queued = useMemo(() => {
     const waiting = new Map<string, string>();
@@ -223,6 +252,45 @@ export function SessionActivity({
   ])];
   const filteredAgent = agentFilter && agentNames.includes(agentFilter) ? agentFilter : null;
   const shown = rows.filter((row) => !filteredAgent || row.agentName === filteredAgent);
+  useEffect(() => {
+    const entering = active && !previousActive.current;
+    previousActive.current = active;
+    if (!active) return;
+
+    if (focus && handledFocus.current !== focus) {
+      const row = rows.find((item) => item.messageId === focus.messageId);
+      if (row) {
+        handledFocus.current = focus;
+        setAgentFilter(row.agentName);
+        setTarget({ rowId: row.id, openTool: row.kind === 'tool' });
+        return;
+      }
+    }
+    if (entering && selectedDiff) {
+      const step = selectedDiff.stepMessageId && rows.find((row) => row.id === selectedDiff.stepMessageId && row.kind === 'tool');
+      const row = step || rows.find((item) => item.kind === 'files'
+        && item.changes.turnId === selectedDiff.turnId && item.changes.agentName === selectedDiff.agentName);
+      if (row) {
+        setAgentFilter(row.agentName);
+        setTarget({ rowId: row.id, path: row.kind === 'files' ? selectedDiff.path : undefined });
+      }
+    }
+  }, [active, focus, rows, selectedDiff]);
+
+  useEffect(() => {
+    if (!active || !target) return;
+    const frame = requestAnimationFrame(() => {
+      const row = Array.from(log.current?.querySelectorAll<HTMLElement>('[data-execution-row]') ?? [])
+        .find((node) => node.dataset.executionRow === target.rowId);
+      const button = target.path
+        ? Array.from(row?.querySelectorAll<HTMLButtonElement>('[data-execution-file]') ?? [])
+          .find((node) => node.dataset.executionFile === target.path)
+        : row?.querySelector<HTMLButtonElement>('[data-execution-trigger]');
+      (button ?? row)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      button?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [active, target]);
   const latestToolByAgent = new Map<string, Extract<ActivityRow, { kind: 'tool' }>>();
   for (const row of rows) {
     if (row.kind === 'tool' && !latestToolByAgent.has(row.agentName)) latestToolByAgent.set(row.agentName, row);
@@ -317,7 +385,7 @@ export function SessionActivity({
             </span>
           </div>
         )}
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-2">
+        <div ref={log} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-2">
           {shown.length === 0 && (
             <div className="mx-1 flex items-start gap-2.5 border-b border-border py-4">
               <Activity aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
@@ -346,7 +414,8 @@ export function SessionActivity({
               const time = row.time ? new Date(row.time) : null;
               const stamp = time && !Number.isNaN(time.getTime()) ? timeFormat.format(time) : '';
               return (
-                <div key={row.id} role="listitem" className="relative min-w-0 border-l border-border pb-3 pl-3 before:absolute before:-left-[3px] before:top-2 before:size-[5px] before:rounded-full before:bg-muted-foreground/50">
+                <div key={row.id} role="listitem" data-execution-row={row.id} data-execution-focus={target?.rowId === row.id ? 'true' : undefined}
+                  className={cn('relative min-w-0 border-l border-border pb-3 pl-3 before:absolute before:-left-[3px] before:top-2 before:size-[5px] before:rounded-full before:bg-muted-foreground/50', target?.rowId === row.id && 'rounded-r-md bg-selection/65 before:bg-primary')}>
                   <div className="flex min-w-0 items-center justify-between gap-2 px-1.5 text-[11px] text-muted-foreground">
                     <span className="truncate font-medium" title={row.agentName}>{row.agentName}</span>
                     <time className="shrink-0 tabular-nums">{stamp}</time>
@@ -361,7 +430,7 @@ export function SessionActivity({
                         const selection = { ...row.changes, path: file.path };
                         const active = selectedDiff?.turnId === selection.turnId && selectedDiff.path === file.path;
                         return (
-                          <button key={file.path} type="button" title={file.path} aria-label={'Open diff for ' + file.path}
+                          <button key={file.path} type="button" title={file.path} data-execution-file={file.path} aria-label={'Open diff for ' + file.path}
                             aria-pressed={active} onClick={() => onOpenDiff(selection)}
                             className={cn('flex min-h-8 w-full min-w-0 items-center gap-1.5 px-2 text-left text-xs hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring', active && 'bg-selection hover:bg-selection')}>
                             <FileDiff aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
@@ -374,9 +443,9 @@ export function SessionActivity({
                       })}
                     </div>
                   ) : row.kind === 'tool' ? (
-                    <ActivityTool row={row} onReveal={onReveal} />
+                    <ActivityTool row={row} focus={target?.rowId === row.id && target.openTool ? target : null} onReveal={onReveal} onOpenDiff={onOpenDiff} />
                   ) : (
-                    <Button type="button" variant="ghost" size="sm" title={row.label} onClick={() => onReveal(row.messageId)}
+                    <Button type="button" variant="ghost" size="sm" data-execution-trigger title={row.label} onClick={() => onReveal(row.messageId)}
                       className="h-auto min-h-7 max-w-full justify-start gap-2 px-1.5 text-left text-xs font-normal">
                       {row.decision === 'approved' && <ShieldCheck aria-hidden className="size-3.5 text-status-success" />}
                       {row.decision === 'denied' && <ShieldX aria-hidden className="size-3.5 text-status-warning" />}
