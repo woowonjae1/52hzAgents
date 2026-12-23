@@ -1,14 +1,5 @@
 'use client';
 
-/**
- * TerminalPanel (Interactive Multi-tab Monospace Terminal Drawer)
- * Ported from cdesktop TerminalPanel.tsx, XTermInstance.tsx & TerminalPanelContainer.tsx:
- * - Multi-tab terminal session manager (Tabs: Bash, Dev Server, Git, + New Tab).
- * - Interactive shell prompt with command history (Up / Down), output logging, auto-scroll.
- * - Built-in workspace commands (git status, npm test, ls, clear, help) and connector integration.
- * - Terminal colors follow the workspace theme.
- */
-
 import * as React from 'react';
 import { useState, useRef, useEffect, useCallback } from 'react';
 import {
@@ -18,11 +9,7 @@ import {
   Trash2,
   Copy,
   Check,
-  Maximize2,
-  Minimize2,
   Play,
-  RotateCcw,
-  Sparkles,
 } from 'lucide-react';
 import { useWorkspace } from '@/lib/workspace-context';
 import { Hint } from '@/components/ui/hint';
@@ -32,7 +19,6 @@ import { cn } from '@/lib/utils';
 export interface TerminalTab {
   id: string;
   name: string;
-  isRunning?: boolean;
   history: Array<{ type: 'input' | 'output' | 'error' | 'system'; text: string; time?: string }>;
 }
 
@@ -49,41 +35,11 @@ export function TerminalPanel() {
   const projectFolder = basename(workingDir);
 
   const [tabs, setTabs] = useState<TerminalTab[]>([
-    {
-      id: 'tab-1',
-      name: 'bash',
-      isRunning: false,
-      history: [
-        {
-          type: 'system',
-          text: `52hz Interactive Terminal — Session: ${activeSession?.title || 'Main Workspace'}`,
-        },
-        {
-          type: 'system',
-          text: `Working directory: ${workingDir} (Ready for commands. Type "help" for quick actions)`,
-        },
-      ],
-    },
-    {
-      id: 'tab-2',
-      name: 'dev-server',
-      isRunning: true,
-      history: [
-        {
-          type: 'system',
-          text: `[dev-server] Watching ${projectFolder} on localhost:3000...`,
-        },
-        {
-          type: 'output',
-          text: `▲ Next.js / Vite engine active · Hot reload listening for file changes`,
-        },
-      ],
-    },
+    { id: 'tab-1', name: 'Console', history: [] },
   ]);
 
   const [activeTabId, setActiveTabId] = useState<string>('tab-1');
   const [commandInput, setCommandInput] = useState<string>('');
-  const [historyIndex, setHistoryIndex] = useState<number>(-1);
   const [copied, setCopied] = useState<boolean>(false);
 
   const inputRef = useRef<HTMLInputElement>(null);
@@ -103,19 +59,13 @@ export function TerminalPanel() {
     const newId = `tab-${Date.now()}`;
     const newTab: TerminalTab = {
       id: newId,
-      name: `term-${tabs.length + 1}`,
-      isRunning: false,
-      history: [
-        {
-          type: 'system',
-          text: `Spawned terminal instance ${newId} in ${workingDir}`,
-        },
-      ],
+      name: `Console ${tabs.length + 1}`,
+      history: [],
     };
     setTabs((prev) => [...prev, newTab]);
     setActiveTabId(newId);
     setTimeout(() => inputRef.current?.focus(), 50);
-  }, [tabs.length, workingDir]);
+  }, [tabs.length]);
 
   // Close a tab
   const handleCloseTab = useCallback(
@@ -170,7 +120,6 @@ export function TerminalPanel() {
           prev.map((t) => (t.id === activeTabId ? { ...t, history: [] } : t))
         );
         setCommandInput('');
-        setHistoryIndex(-1);
         return;
       }
 
@@ -178,41 +127,15 @@ export function TerminalPanel() {
       let responseType: 'output' | 'system' | 'error' = 'output';
 
       if (lower === 'help') {
-        responseText = [
-          'Available built-in terminal commands:',
-          '  help             Show this guidance manual',
-          '  clear / cls      Clear current terminal screen',
-          '  pwd              Print working directory',
-          '  ls / dir         List files in workspace project',
-          '  git status       Display repository Git status',
-          '  git branch       Display current Git branch',
-          '  npm test         Run automated Playwright / test suite',
-          '  echo <text>      Echo text back to output',
-        ].join('\n');
+        responseText = 'Preview commands: help, clear, pwd, echo <text>.';
         responseType = 'system';
       } else if (lower === 'pwd') {
-        responseText = workingDir;
-      } else if (lower === 'ls' || lower === 'dir') {
-        responseText = [
-          'Mode                 Length Name',
-          '----                 ------ ----',
-          'd-----                      components',
-          'd-----                      lib',
-          'd-----                      styles',
-          'd-----                      tests',
-          '-a----                 3580 package.json',
-          '-a----                  740 tsconfig.json',
-        ].join('\n');
-      } else if (lower.startsWith('git status')) {
-        responseText = `On branch master\nYour branch is up to date with 'origin/master'.\nnothing to commit, working tree clean`;
-      } else if (lower.startsWith('git branch')) {
-        responseText = `* master\n  develop\n  feat/terminal-studio`;
-      } else if (lower.startsWith('npm test')) {
-        responseText = `Running 18 tests using 1 worker\n  18 passed (1.1m)\nAll workspace regression checks satisfied.`;
+        responseText = activeSession?.workingDir ?? 'No working folder selected.';
       } else if (lower.startsWith('echo ')) {
         responseText = cmd.slice(5);
       } else {
-        responseText = `Command dispatched to workspace environment: "${cmd}"\nExit code: 0 (OK)`;
+        responseText = 'The preview console does not execute shell commands.';
+        responseType = 'error';
       }
 
       updatedHistory.push({
@@ -225,15 +148,14 @@ export function TerminalPanel() {
         prev.map((t) => (t.id === activeTabId ? { ...t, history: updatedHistory } : t))
       );
       setCommandInput('');
-      setHistoryIndex(-1);
     },
-    [commandInput, activeTab, activeTabId, workingDir]
+    [commandInput, activeTab, activeTabId, activeSession?.workingDir]
   );
 
   return (
     <div className="flex flex-col h-full min-h-0 bg-terminal-background text-terminal-foreground font-mono select-text">
       {/* ── Terminal Header & Tabs Bar ── */}
-      <div className="flex items-center justify-between px-2 py-1.5 bg-surface1 border-b border-border shrink-0 select-none">
+      <div className="flex min-h-10 items-center justify-between gap-1 border-b border-border bg-surface2 px-2 shrink-0 select-none">
         {/* Left Tabs */}
         <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
           {tabs.map((tab) => {
@@ -244,7 +166,7 @@ export function TerminalPanel() {
                 type="button"
                 onClick={() => setActiveTabId(tab.id)}
                 className={cn(
-                  'group flex items-center gap-1.5 px-2.5 py-1 rounded-md text-2xs transition-all cursor-pointer',
+                  'group flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer',
                   isActive
                     ? 'bg-selection text-selection-foreground font-semibold border border-selection-border shadow-2xs'
                     : 'text-muted-foreground hover:text-terminal-foreground hover:bg-surface3'
@@ -252,9 +174,6 @@ export function TerminalPanel() {
               >
                 <TerminalIcon className="size-3 text-primary shrink-0" />
                 <span className="truncate max-w-[120px]">{tab.name}</span>
-                {tab.isRunning && (
-                  <span className="size-1.5 rounded-full bg-status-success animate-pulse shrink-0" />
-                )}
                 {tabs.length > 1 && (
                   <span
                     onClick={(e) => handleCloseTab(tab.id, e)}
@@ -302,21 +221,23 @@ export function TerminalPanel() {
         </div>
       </div>
 
-      {/* ── Terminal Output Log Area ── */}
+      <div className="flex min-w-0 items-center justify-between gap-2 border-b border-border bg-card px-3 py-2 text-xs">
+        <span className="shrink-0 text-muted-foreground">Terminal preview</span>
+        <span title={activeSession?.workingDir ?? undefined} className="truncate text-primary">{activeSession?.workingDir ? projectFolder : 'No folder'}</span>
+      </div>
+
       <div
         ref={scrollRef}
         className="flex-1 min-h-0 overflow-y-auto p-3 text-xs leading-relaxed space-y-1 select-text"
       >
+        {activeTab.history.length === 0 && (
+          <p className="text-muted-foreground">Type <code className="text-primary">help</code> to see preview commands.</p>
+        )}
         {activeTab.history.map((entry, idx) => {
           if (entry.type === 'input') {
             return (
               <div key={idx} className="flex items-start gap-2 text-foreground">
-                <span className="text-status-success font-bold shrink-0">52hz</span>
-                <span className="text-muted-foreground shrink-0">:</span>
-                <span className="text-terminal-cyan shrink-0 font-medium truncate max-w-[150px]">
-                  ~/{projectFolder}
-                </span>
-                <span className="text-muted-foreground shrink-0">$</span>
+                <span aria-hidden className="shrink-0 text-primary">›</span>
                 <span className="text-foreground font-semibold select-text break-all">{entry.text}</span>
               </div>
             );
@@ -324,7 +245,6 @@ export function TerminalPanel() {
           if (entry.type === 'system') {
             return (
               <div key={idx} className="text-muted-foreground text-2xs italic flex items-center gap-1.5 select-text">
-                <Sparkles className="size-3 text-primary shrink-0" />
                 <span>{entry.text}</span>
               </div>
             );
@@ -347,26 +267,22 @@ export function TerminalPanel() {
       {/* ── Terminal Interactive Input Line ── */}
       <form
         onSubmit={handleCommandSubmit}
-        className="flex items-center gap-2 px-3 py-2 bg-surface1 border-t border-border shrink-0 select-none"
+        className="flex items-center gap-2 border-t border-border bg-card px-3 py-2.5 shrink-0 select-none"
       >
-        <span className="text-status-success font-bold text-xs shrink-0">52hz</span>
-        <span className="text-muted-foreground text-xs shrink-0">:</span>
-        <span className="text-terminal-cyan text-xs shrink-0 font-medium truncate max-w-[120px]">
-          ~/{projectFolder}
-        </span>
-        <span className="text-muted-foreground text-xs shrink-0">$</span>
+        <span aria-hidden className="shrink-0 text-primary">›</span>
         <input
           ref={inputRef}
           type="text"
           value={commandInput}
           onChange={(e) => setCommandInput(e.target.value)}
-          placeholder="Enter command (e.g. git status, npm test, help)..."
+          aria-label="Preview command"
+          placeholder="Try help or pwd…"
           className="flex-1 min-w-0 bg-transparent text-foreground font-mono text-xs placeholder:text-muted-foreground outline-none"
         />
         <button
           type="submit"
           className="size-6 rounded bg-primary hover:bg-brand-hover text-primary-foreground flex items-center justify-center transition-colors cursor-pointer shrink-0 shadow-2xs"
-          title="Run command"
+          aria-label="Run preview command"
         >
           <Play className="size-3 fill-current" />
         </button>

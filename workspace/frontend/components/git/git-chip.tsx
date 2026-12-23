@@ -260,8 +260,8 @@ export function GitChip({
           aria-label="Git repository"
           className="w-[min(21rem,calc(100vw-1.5rem))] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto p-0"
         >
-          <div className="flex min-w-0 items-center gap-2.5 px-3.5 pb-3 pt-3.5">
-            <GitBranch className="size-4 shrink-0 text-primary" aria-hidden="true" />
+          <div className="flex min-w-0 items-center gap-2.5 bg-surface2 px-4 py-3.5">
+            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-selection text-primary"><GitBranch className="size-4" aria-hidden="true" /></span>
             <div className="min-w-0 flex-1">
               <h2 className="truncate font-mono text-xs font-semibold" title={branch}>{branch}</h2>
               <p className="truncate text-xs text-muted-foreground" title={status.dir}>{status.dir_name || status.dir}</p>
@@ -307,7 +307,7 @@ export function GitChip({
                   onChange={(event) => setMessage(event.target.value)}
                   disabled={committing}
                   rows={2}
-                  className="block w-full resize-y rounded-md border border-input bg-background px-2.5 py-2 text-sm outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                  className="block w-full resize-y rounded-lg border border-input bg-background px-3 py-2.5 text-sm outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                   placeholder="Summarize the changes"
                 />
                 <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
@@ -328,7 +328,7 @@ export function GitChip({
             </div>
           )}
 
-          <div className="flex items-center gap-0.5 border-t border-border px-2 py-1.5" aria-label="Remote actions">
+          <div className="flex items-center gap-1 border-t border-border bg-surface2 px-2.5 py-2" aria-label="Remote actions">
             <Button type="button" variant="ghost" size="sm" onClick={handleSync} disabled={working || !channelId}>
               <RefreshCw className={cn('size-3', syncing && 'animate-spin')} />
               Fetch

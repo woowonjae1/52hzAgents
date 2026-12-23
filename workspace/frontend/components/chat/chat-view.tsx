@@ -53,7 +53,7 @@ import { toast } from '@/lib/toast';
 
 import { SessionEmptyHero } from './session-empty-hero';
 import { SessionActivity } from './session-activity';
-import { approvalDeadline, isApprovalExpired } from './approval-expiry';
+import { approvalDeadline, pendingToolApprovals } from './approval-expiry';
 import { TurnDiffPanel } from '@/components/workbench/turn-diff-panel';
 
 
@@ -448,17 +448,6 @@ export function ChatView({ activityTarget, onCloseTask }: { activityTarget?: HTM
     setTranscriptFilter(EMPTY_TRANSCRIPT_FILTER);
   }, []);
 
-  const approvalResponses = useMemo(() => {
-    const set = new Set<string>();
-    for (const m of displayMessages) {
-      const resp = m.metadata?.tool_approval_response;
-      if (resp?.approval_id) {
-        set.add(resp.approval_id);
-      }
-    }
-    return set;
-  }, [displayMessages]);
-
   const answeredDecisionIds = useMemo(() => {
     const ids = new Set<string>();
     for (const m of displayMessages) {
@@ -474,10 +463,10 @@ export function ChatView({ activityTarget, onCloseTask }: { activityTarget?: HTM
 
   const pendingActions = useMemo(() => {
     const now = Math.max(approvalClock, Date.now());
+    const pendingMessages = new Set(pendingToolApprovals(displayMessages, now).map(({ message }) => message));
     const list: { id: string; agentName: string; label: string }[] = [];
     for (const m of displayMessages) {
-      const req = m.metadata?.tool_approval_request;
-      if (req?.approval_id && !approvalResponses.has(req.approval_id) && !isApprovalExpired(m, displayMessages, now)) {
+      if (pendingMessages.has(m)) {
         list.push({ id: m.messageId, agentName: m.senderName, label: 'Awaiting approval' });
       }
       const hasQuestions =
@@ -488,7 +477,7 @@ export function ChatView({ activityTarget, onCloseTask }: { activityTarget?: HTM
       }
     }
     return list;
-  }, [displayMessages, approvalResponses, answeredDecisionIds, approvalClock]);
+  }, [displayMessages, answeredDecisionIds, approvalClock]);
 
   useEffect(() => {
     const requested = new Set(pendingActions.map((action) => action.id));
@@ -1083,9 +1072,9 @@ export function ChatView({ activityTarget, onCloseTask }: { activityTarget?: HTM
 
           {isDM && pendingActions.length > 0 && (
             <div className="px-4 lg:px-8 pt-2">
-              <div className="flex items-center justify-between p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-600 dark:text-amber-400">
+              <div className="flex items-center justify-between p-2.5 rounded-lg border border-status-warning/25 bg-status-muted-warning text-xs text-status-warning">
                 <div className="flex items-center gap-2">
-                  <AlertTriangle className="size-4 shrink-0 text-amber-500" />
+                  <AlertTriangle className="size-4 shrink-0 text-status-warning" />
                   <span>
                     You have <strong>{pendingActions.length}</strong> item{pendingActions.length > 1 ? 's' : ''} waiting for your review ({pendingActions[0].label})
                   </span>
@@ -1093,7 +1082,7 @@ export function ChatView({ activityTarget, onCloseTask }: { activityTarget?: HTM
                 <button
                   type="button"
                   onClick={() => revealActivity(pendingActions[0].id)}
-                  className="px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 font-medium transition-colors cursor-pointer text-2xs"
+                  className="px-2.5 py-1 rounded-md bg-status-warning/10 hover:bg-status-warning/20 font-medium transition-colors cursor-pointer text-2xs"
                 >
                   Jump to item
                 </button>
@@ -1121,7 +1110,7 @@ export function ChatView({ activityTarget, onCloseTask }: { activityTarget?: HTM
 
         {/* Input — hidden for read-only DM views or when empty hero has its own centered composer */}
         {!isDM && displayMessages.length > 0 && (
-          <div className="relative shrink-0 bg-background px-4 pb-3 pt-1.5 sm:px-5 sm:pb-4">
+          <div className="relative shrink-0 border-t border-border/60 bg-surface2 px-4 pb-3 pt-2.5 sm:px-5 sm:pb-4">
             {/* Shares `--chat-column` with the message list above it. */}
             <div className="mx-auto w-full max-w-(--chat-column)">
               {!canChatInCurrentSession && (

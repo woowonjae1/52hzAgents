@@ -27,7 +27,7 @@ import { COMMAND_PALETTE_EVENT } from '@/components/layout/command-palette';
 import { useWorkspace, isDraftSessionId } from '@/lib/workspace-context';
 import { useLayout } from '@/components/layout/layout-context';
 import { useGitStatus } from '@/lib/use-git-status';
-import { useReviewOptional } from '@/lib/review-context';
+import { usePendingApprovals } from '@/components/chat/pending-approvals';
 import { getSmartSessionTitle } from '@/components/threads/thread-list';
 import { basename } from '@/components/chat/project-folder-picker';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -40,6 +40,7 @@ import { ThemeToggle } from '@/components/motion/theme-toggle';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Hint } from '@/components/ui/hint';
 import { toast } from '@/lib/toast';
+import { isComposing } from '@/lib/ime';
 import { cn } from '@/lib/utils';
 import { isToday, isYesterday, subDays, isAfter } from 'date-fns';
 import type { WorkspaceSession } from '@/lib/types';
@@ -124,6 +125,7 @@ export function WorkbenchSidebarContent() {
     renameSession,
     updateSession,
     activeProjectDir,
+    setActiveProjectDir,
   } = useWorkspace();
 
   const {
@@ -137,8 +139,7 @@ export function WorkbenchSidebarContent() {
     setActiveRightTab,
   } = useLayout();
   const { status: gitStatus } = useGitStatus(currentSessionId);
-  const review = useReviewOptional();
-  const reviewCommentCount = review?.comments.length ?? 0;
+  const { pendingSessionIds } = usePendingApprovals();
 
   const gitDiffCount = gitStatus?.files?.length || 0;
   const gitAdditions = gitStatus?.additions;
@@ -147,6 +148,8 @@ export function WorkbenchSidebarContent() {
   const [searchQuery, setSearchQuery] = useState('');
   const [sessionFilter, setSessionFilter] = useState<'all' | 'running' | 'review'>('all');
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
+  const renameFromMenu = React.useRef(false);
+  const cancelRename = React.useRef(false);
   const [editingTitle, setEditingTitle] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; title: string } | null>(null);
   const [pinnedIds, setPinnedIds] = useState<Set<string>>(() => loadPinnedSessionIds());
@@ -175,30 +178,9 @@ export function WorkbenchSidebarContent() {
     setCollapsedSections((prev) => ({ ...prev, [key]: !prev[key] }));
   }, []);
 
-  // Active sessions sorted by most recent activity, optionally scoped to activeProjectDir
-  const validSessions = useMemo(() => {
-    const unarchived = sessions
-      .filter((s) => s.status !== 'deleted' && s.status !== 'archived')
-      .sort((a, b) => (b.lastEventAt || 0) - (a.lastEventAt || 0));
-
-    if (!activeProjectDir) {
-      return unarchived;
-    }
-    return unarchived.filter((s) => s.workingDir === activeProjectDir);
-  }, [sessions, activeProjectDir]);
-
-  const sessionNeedsAttention = useCallback(
-    (session: WorkspaceSession): boolean => {
-      const isActiveSession = session.sessionId === currentSessionId;
-      if (isActiveSession && reviewCommentCount > 0) return true;
-      const lastMsg = lastMessageBySession[session.sessionId];
-      if (lastMsg?.content && /approval|permission|review needed|waiting for your review/i.test(lastMsg.content)) {
-        return true;
-      }
-      return false;
-    },
-    [currentSessionId, reviewCommentCount, lastMessageBySession]
-  );
+  const validSessions = useMemo(() => sessions
+    .filter((session) => session.status !== 'deleted' && session.status !== 'archived')
+    .sort((a, b) => (b.lastEventAt || 0) - (a.lastEventAt || 0)), [sessions]);
 
   // Grouped into cdesktop's smart status buckets + chronological buckets
   const grouped = useMemo<GroupedSessions>(() => {
@@ -224,7 +206,7 @@ export function WorkbenchSidebarContent() {
 
     for (const session of filtered) {
       const isRunning = activeSessionIds.has(session.sessionId);
-      const needsHand = sessionNeedsAttention(session);
+      const needsHand = pendingSessionIds.has(session.sessionId);
       const isPinned = pinnedIds.has(session.sessionId);
 
       if (needsHand) {
@@ -258,12 +240,16 @@ export function WorkbenchSidebarContent() {
     }
 
     return res;
-  }, [validSessions, searchQuery, lastMessageBySession, activeSessionIds, sessionNeedsAttention, pinnedIds]);
+  }, [validSessions, searchQuery, lastMessageBySession, activeSessionIds, pendingSessionIds, pinnedIds]);
 
-  const handleCommitRename = useCallback(async (sessionId: string) => {
+  const handleCommitRename = useCallback(async (sessionId: string, originalTitle: string) => {
     const trimmed = editingTitle.trim();
     setEditingSessionId(null);
-    if (!trimmed) return;
+    if (cancelRename.current) {
+      cancelRename.current = false;
+      return;
+    }
+    if (!trimmed || trimmed === originalTitle) return;
     try {
       await renameSession(sessionId, trimmed);
     } catch {
@@ -290,7 +276,7 @@ export function WorkbenchSidebarContent() {
   const renderSessionItem = (session: WorkspaceSession) => {
     const isSelected = session.sessionId === currentSessionId && viewMode === 'threads';
     const isRunning = activeSessionIds.has(session.sessionId);
-    const hasPendingApproval = sessionNeedsAttention(session);
+    const hasPendingApproval = pendingSessionIds.has(session.sessionId);
     const isPinned = pinnedIds.has(session.sessionId);
     const isDraft = isDraftSessionId(session.sessionId);
     const title = getSmartSessionTitle(session, lastMessageBySession[session.sessionId]);
@@ -326,10 +312,10 @@ export function WorkbenchSidebarContent() {
           if (isMobile) openMobileDetail();
         }}
         className={cn(
-          'group relative overflow-hidden rounded-md border transition-colors cursor-pointer select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+          'group relative overflow-hidden rounded-lg transition-colors cursor-pointer select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
           isSelected
-            ? 'border-border bg-background text-foreground'
-            : 'border-transparent text-foreground-muted hover:bg-surface-sidebar-hover hover:text-foreground'
+            ? 'bg-selection text-selection-foreground'
+            : 'text-foreground-muted hover:bg-surface-sidebar-hover hover:text-foreground'
         )}
       >
         <div className="flex w-full flex-col text-left px-2.5 py-2">
@@ -356,13 +342,20 @@ export function WorkbenchSidebarContent() {
             {isEditing ? (
               <input
                 type="text"
+                aria-label="Session title"
                 value={editingTitle}
                 autoFocus
+                onFocus={(event) => event.currentTarget.select()}
                 onChange={(e) => setEditingTitle(e.target.value)}
-                onBlur={() => handleCommitRename(session.sessionId)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') handleCommitRename(session.sessionId);
-                  if (e.key === 'Escape') setEditingSessionId(null);
+                onBlur={() => handleCommitRename(session.sessionId, title)}
+                onKeyDown={(event) => {
+                  if (isComposing(event) || (event.key !== 'Enter' && event.key !== 'Escape')) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  const row = event.currentTarget.closest('[data-session-summary]');
+                  cancelRename.current = event.key === 'Escape';
+                  event.currentTarget.blur();
+                  requestAnimationFrame(() => row?.querySelector<HTMLButtonElement>('[data-slot="dropdown-menu-trigger"]')?.focus());
                 }}
                 onClick={(e) => e.stopPropagation()}
                 className="w-full bg-surface3 px-1.5 py-0.5 rounded text-xs text-foreground outline-hidden border border-primary/40 font-normal"
@@ -422,11 +415,18 @@ export function WorkbenchSidebarContent() {
                 <MoreHorizontal aria-hidden className="size-4" />
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" sideOffset={2} collisionPadding={8} className="w-40" onClick={(event) => event.stopPropagation()}>
+            <DropdownMenuContent align="start" sideOffset={5} collisionPadding={12} className="w-44"
+              onClick={(event) => event.stopPropagation()}
+              onCloseAutoFocus={(event) => {
+                if (!renameFromMenu.current) return;
+                renameFromMenu.current = false;
+                event.preventDefault();
+              }}>
               <DropdownMenuItem onSelect={() => togglePinSession(session.sessionId)}>
                 <Pin /> {isPinned ? 'Unpin session' : 'Pin session'}
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => {
+                renameFromMenu.current = true;
                 setEditingSessionId(session.sessionId);
                 setEditingTitle(title);
               }}>
@@ -434,7 +434,7 @@ export function WorkbenchSidebarContent() {
               </DropdownMenuItem>
               <DropdownMenuSeparator className="mx-0" />
               <DropdownMenuItem variant="destructive" onSelect={() => setDeleteTarget({ id: session.sessionId, title })}>
-                <Trash2 /> Delete
+                <Trash2 /> Delete session
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -475,25 +475,49 @@ export function WorkbenchSidebarContent() {
   };
 
   return (
-    <div className="flex flex-col h-full min-h-0 bg-surface-sidebar select-none">
+    <div className="flex flex-col h-full min-h-0 bg-surface-sidebar text-foreground select-none">
       {/* ── Top Controls: New Task & Primary Destinations ── */}
-      <div className="p-2.5 pb-1 space-y-2 shrink-0">
+      <div className="space-y-3 px-3 pb-3 pt-2 shrink-0">
         <Button
           type="button"
-          variant="outline"
+          variant="primary"
           size="sm"
           onClick={() => void openNewThread()}
-          className="h-8 w-full justify-between gap-2 border-input bg-background px-2.5 text-[13px] font-medium"
+          className="h-9 w-full justify-between gap-2 rounded-lg px-3 text-[13px] font-semibold"
         >
           <span className="flex items-center gap-2">
-            <Plus className="size-3.5 shrink-0 text-selection-foreground" />
+            <Plus className="size-4 shrink-0" />
             <span>New Session</span>
           </span>
-          <Kbd className="h-4 min-w-4 px-1">C</Kbd>
+          <Kbd className="h-4 min-w-4 border-primary-foreground/20 bg-primary-foreground/10 px-1 text-primary-foreground">C</Kbd>
         </Button>
 
+        <nav aria-label="Session views" className="grid grid-cols-3 items-stretch gap-0.5 rounded-lg bg-surface3/60 p-1">
+          {([
+            ['all', 'All', 0],
+            ['running', 'Running', grouped.running.length],
+            ['review', 'Review', grouped.needsAttention.length],
+          ] as const).map(([id, label, count]) => {
+            const selected = !activeProjectDir && viewMode === 'threads' && sessionFilter === id;
+            return (
+              <Button key={id} type="button" variant="ghost" size="sm" aria-pressed={selected}
+                title={id === 'all' ? 'All sessions' : undefined}
+                aria-label={id === 'all' ? 'All sessions' : label + (count ? ' (' + count + ')' : '')}
+                className={cn('h-7 min-w-0 gap-1 rounded-md px-1 text-xs', selected && 'bg-background text-primary shadow-2xs hover:bg-background hover:text-primary')}
+                onClick={() => {
+                  setSearchQuery('');
+                  setSessionFilter(id);
+                  setActiveProjectDir(null);
+                  setViewMode('threads');
+                }}>
+                <span className="truncate">{label}</span>
+                {count > 0 && <span className={cn('shrink-0 text-[10px] tabular-nums text-muted-foreground', id === 'review' && 'text-status-warning')}>{count}</span>}
+              </Button>
+            );
+          })}
+        </nav>
         {/* Search Input Box */}
-        {!activeProjectDir && <InputWrapper variant="sm" className="gap-1.5 border-transparent bg-surface-sidebar-hover px-2 shadow-none">
+        {!activeProjectDir && <InputWrapper variant="sm" className="gap-1.5 border-border bg-background px-2 shadow-none focus-within:border-ring">
           <Search aria-hidden className="size-3.5" />
           <Input
             type="text"
@@ -520,19 +544,6 @@ export function WorkbenchSidebarContent() {
       </div>
 
       <ProjectList />
-      <div hidden={Boolean(activeProjectDir)} className="mx-2.5 mt-3 shrink-0 flex flex-wrap items-center gap-0.5 border-t border-border pt-2 pb-1" role="group" aria-label="Filter sessions">
-        {([
-          ['all', 'All', 0],
-          ['running', 'Running', grouped.running.length],
-          ['review', 'Review', grouped.needsAttention.length],
-        ] as const).map(([id, label, count]) => (
-          <Button key={id} type="button" variant="ghost" size="sm" aria-pressed={sessionFilter === id}
-            onClick={() => setSessionFilter(id)} className={cn('h-6 px-1.5', sessionFilter === id && 'bg-surface-sidebar-active text-foreground')}>
-            {label}
-            {count > 0 && <span className="text-[11px] tabular-nums text-muted-foreground">{count}</span>}
-          </Button>
-        ))}
-      </div>
       <div aria-label={activeProjectDir ? undefined : "Sessions"} className="min-h-0 flex-1 overflow-y-auto px-2.5 pb-2 pt-2 no-scrollbar">
         {!activeProjectDir && <div className="space-y-3">
         {sessionFilter !== 'all' ? (
@@ -542,7 +553,7 @@ export function WorkbenchSidebarContent() {
             </div>
           ) : (
             <p className="px-2 py-3 text-xs text-muted-foreground">
-              {sessionFilter === 'review' ? 'No sessions awaiting review.' : 'No sessions running.'}
+              {sessionFilter === 'review' ? 'No approvals waiting.' : 'No sessions running.'}
             </p>
           )
         ) : Object.values(grouped).every((items) => items.length === 0) ? (
@@ -553,7 +564,7 @@ export function WorkbenchSidebarContent() {
           <>
             {renderSection(
               'needsAttention',
-              'Needs Review',
+              'Awaiting approval',
               grouped.needsAttention,
               <span className="px-1.5 py-0.2 rounded-full bg-brand/15 text-brand font-mono text-[9px]">
                 {grouped.needsAttention.length}
@@ -575,7 +586,7 @@ export function WorkbenchSidebarContent() {
         </div>}
       </div>
 
-      <div className="shrink-0 border-t border-border py-2">
+      <div className="shrink-0 border-t border-border px-0.5 py-2.5">
         <nav aria-label="Workbench destinations" className="px-2.5 pb-1">
           <button
             type="button"
@@ -586,7 +597,7 @@ export function WorkbenchSidebarContent() {
             className={cn(
               'group flex w-full cursor-pointer items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
               viewMode === 'home'
-                ? 'border-border bg-background text-foreground'
+                ? 'border-selection-border bg-selection text-selection-foreground'
                 : 'border-transparent text-foreground-muted hover:bg-surface-sidebar-hover hover:text-foreground'
             )}
           >

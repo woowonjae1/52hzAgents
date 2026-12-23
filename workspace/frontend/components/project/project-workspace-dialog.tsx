@@ -82,9 +82,9 @@ function ProjectRulesForm({ dir }: { dir: string }) {
       event.preventDefault();
       titleRef.current?.focus();
     }}>
-      <header className="shrink-0 border-b border-border bg-surface2 px-4 pb-3 pt-4 sm:px-5">
+      <header className="shrink-0 border-b border-border bg-surface2 px-5 pb-3 pt-4 sm:px-6">
         <DialogTitle ref={titleRef} tabIndex={-1} className="flex items-center gap-2 pr-8 text-base outline-hidden">
-          <FolderGit2 aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-selection text-primary"><FolderGit2 aria-hidden className="size-4" /></span>
           <span className="truncate">{getProjectName(dir)}</span>
         </DialogTitle>
         <DialogDescription className="sr-only">Edit project instructions or open the project folder.</DialogDescription>
@@ -128,11 +128,11 @@ function ProjectRulesForm({ dir }: { dir: string }) {
             disabled={saving}
             onChange={(event) => setInstructions(event.target.value)}
             placeholder="Add repository conventions, test commands, or review requirements…"
-            className="min-h-32 w-full resize-y rounded-md border border-input bg-background p-3 font-mono text-[13px] leading-relaxed outline-hidden placeholder:text-muted-foreground focus-visible:border-ring/50 focus-visible:ring-2 focus-visible:ring-ring/20"
+            className="min-h-44 w-full resize-y rounded-xl border border-input bg-surface2 p-4 font-mono text-[13px] leading-relaxed outline-hidden placeholder:text-muted-foreground focus-visible:border-ring/50 focus-visible:ring-2 focus-visible:ring-ring/20"
             rows={6}
           />
         </div>
-        <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-2.5 sm:px-5">
+        <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border bg-surface2 px-5 py-3 sm:px-6">
           <span aria-live="polite" className="text-xs text-muted-foreground">
             {saving ? 'Applying instructions…' : saveFailed ? 'Local save failed. Try again.'
               : syncFailures > 0 ? syncFailures + (syncFailures === 1 ? ' conversation could not be synced.' : ' conversations could not be synced.')

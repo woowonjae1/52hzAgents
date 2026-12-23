@@ -48,7 +48,7 @@ export function MobileHeader() {
 
   return (
     <>
-      <header className="fixed top-0 start-0 end-0 z-50 flex items-center shrink-0 bg-background/95 backdrop-blur-sm border-b h-[var(--header-height-mobile)]">
+      <header className="fixed top-0 start-0 end-0 z-50 flex items-center shrink-0 border-b border-border bg-surface-sidebar h-[var(--header-height-mobile)]">
         <div className="grow flex items-center justify-between gap-2 px-3">
           {/* Left: back button (if in detail) or menu drawer + logo + workspace name */}
           <div className="flex items-center gap-2 min-w-0">
@@ -81,11 +81,11 @@ export function MobileHeader() {
               </Sheet>
             )}
 
-            <div className="size-7 shrink-0 flex items-center justify-center rounded-lg bg-primary/10 text-primary">
+            <div className="size-8 shrink-0 flex items-center justify-center rounded-lg bg-selection text-primary">
               <Network className="size-4" />
             </div>
 
-            <span className="text-sm font-medium truncate">
+            <span className="truncate text-sm font-semibold tracking-tight">
               {workspaceDisplayName(workspace?.name)}
             </span>
           </div>
@@ -93,6 +93,8 @@ export function MobileHeader() {
           {/* Right: new session button */}
           <Hint label="New Session">
             <button
+              type="button"
+              aria-label="New session"
               onClick={() => void openNewThread()}
               className="size-8 flex items-center justify-center rounded-lg bg-primary text-primary-foreground shrink-0"
             >

@@ -869,24 +869,36 @@ export function PromptComposer({
         )}
 
         {(assigning || multiple) && (
-          <div className="space-y-2 px-2 pb-1 text-xs" aria-label="Assignment preview" role="group">
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-muted-foreground" aria-live="polite">
-                {assigning ? assignmentError || 'Shared folders run in order. Separate folders can run together.'
-                  : `One message to @${extractMentionSegments(message, agents)[0]?.agent ?? plan.items[0].agent}`}
-              </span>
-              <button type="button" className="shrink-0 font-medium text-primary hover:underline" onClick={() => setAssigning(!assigning)}>
+          <section aria-label="Assignment preview" className="overflow-hidden rounded-lg border border-border bg-surface2 text-xs">
+            <div className="flex min-h-10 flex-wrap items-center justify-between gap-x-2 gap-y-1 px-2.5 py-1">
+              <h2 className="flex min-w-0 items-center gap-1.5 font-medium">
+                <Waypoints aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+                {assigning ? 'Assignments' : 'Recipients'}
+                {assigning && <span className="rounded bg-muted px-1.5 py-0.5 tabular-nums text-muted-foreground">{plan.items.length}</span>}
+              </h2>
+              <Button type="button" variant="ghost" size="sm" className="h-7 px-2" onClick={() => setAssigning(!assigning)}>
                 {assigning ? 'Send as one' : 'Split by agent'}
-              </button>
+              </Button>
             </div>
-            {assigning && plan.items.map(({ agent, instruction }, index) => (
-              <div key={index} className="flex min-w-0 items-center gap-2">
-                <AgentAvatar name={agent} size={16} />
-                <span className="font-medium">@{agent}</span>
-                <span className="truncate text-muted-foreground" title={instruction}>{instruction}</span>
-              </div>
-            ))}
-          </div>
+            {assigning && (
+              <ul className="divide-y divide-border border-t border-border bg-background">
+                {plan.items.map(({ agent, instruction }, index) => (
+                  <li key={agent + ':' + index} className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-2 px-2.5 py-2">
+                    <AgentAvatar name={agent} size={18} className="mt-0.5" />
+                    <div className="min-w-0">
+                      <p className="truncate font-medium" title={agent}>@{agent}</p>
+                      <p className="mt-0.5 line-clamp-2 whitespace-pre-wrap break-words text-muted-foreground" title={instruction}>{instruction}</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className={cn('border-t border-border px-2.5 py-1.5 text-muted-foreground',
+              assigning && assignmentError && 'text-status-warning')} aria-live="polite">
+              {assigning ? assignmentError || 'Shared folders run in order. Separate folders can run together.'
+                : `One message to @${extractMentionSegments(message, agents)[0]?.agent ?? plan.items[0].agent}`}
+            </p>
+          </section>
         )}
 
         {headerBar}

@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { ChevronDown, Circle, Folder, FolderOpen, Folders, Plus } from 'lucide-react';
+import { ChevronDown, Circle, CircleAlert, Folder, FolderOpen, Plus } from 'lucide-react';
+import { usePendingApprovals } from '@/components/chat/pending-approvals';
 import { useWorkspace } from '@/lib/workspace-context';
 import { useLayout } from './layout-context';
 import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
@@ -12,8 +13,9 @@ import { cn } from '@/lib/utils';
 import { getSmartSessionTitle } from '@/components/threads/thread-list';
 
 export function ProjectList() {
-  const { sessions, activeProjectDir, setActiveProjectDir, openProject, currentSessionId, setCurrentSessionId, lastMessageBySession, activeSessionIds } = useWorkspace();
+  const { sessions, activeProjectDir, openProject, currentSessionId, setCurrentSessionId, lastMessageBySession, activeSessionIds } = useWorkspace();
   const { setViewMode, setProjectDetailOpen, setActiveRightTab, projectDetailOpen } = useLayout();
+  const { pendingSessionIds } = usePendingApprovals();
   const [pickerOpen, setPickerOpen] = useState(false);
   const [directory, setDirectory] = useState('');
   const [recent, setRecent] = useState<string[]>([]);
@@ -38,66 +40,63 @@ export function ProjectList() {
     }
   }
 
-  const row = 'flex w-full min-w-0 items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] hover:bg-surface-sidebar-hover';
+  const row = 'flex w-full min-h-8 min-w-0 items-center gap-2 rounded-md px-2 text-left text-[13px] text-muted-foreground outline-hidden hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring';
   return (
-    <section aria-label="Projects" className="px-2.5 pt-2">
+    <section aria-label="Projects" className="px-3 pt-2">
       <div className="mb-1 flex items-center justify-between px-2 text-xs font-medium text-muted-foreground">
         Projects
         {paths.size > 0 && <button type="button" aria-label="Open Local Folder / Project" title="Open folder"
-          className="rounded-md p-1 hover:bg-surface-sidebar-hover" onClick={() => setPickerOpen(true)}>
+          className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring" onClick={() => setPickerOpen(true)}>
           <Plus className="size-3.5" />
         </button>}
       </div>
       <div className="max-h-[48dvh] overflow-y-auto overscroll-contain">
         {paths.size === 0 ? (
-          <button className={row} onClick={() => setPickerOpen(true)}><FolderOpen className="size-4" />Open folder</button>
+          <button className={row} onClick={() => setPickerOpen(true)}><FolderOpen aria-hidden className="size-4" />Open folder</button>
         ) : (
-          <>
-            <button className={cn(row, !activeProjectDir && 'bg-surface-sidebar-active font-medium')}
-              aria-label="All Workspaces & Sessions" aria-pressed={!activeProjectDir}
-              onClick={() => { setActiveProjectDir(null); setViewMode('threads'); }}>
-              <Folders className="size-4 text-muted-foreground" />All projects
-            </button>
-            {[...paths].map((path) => {
-              const projectSessions = sessions.filter((session) => session.workingDir === path && session.status === 'active');
-              const selected = activeProjectDir === path;
-              return (
-                <div key={path}>
-                  <button type="button" title={path} aria-label={'Project ' + basename(path)}
-                aria-pressed={activeProjectDir === path} onClick={() => void selectProject(path)}
-                className={cn(row, activeProjectDir === path && 'bg-surface-sidebar-active font-medium')}>
-                <Folder className="size-4 shrink-0 text-muted-foreground" />
-                <span className="min-w-0 flex-1 truncate">{basename(path)}</span>
-                <span className="text-xs tabular-nums text-muted-foreground">{projectSessions.length}</span>
-                {selected && <ChevronDown aria-hidden className="size-3" />}
-              </button>
-              {selected && projectSessions.length > 0 && (
-                <ul aria-label={'Sessions in ' + basename(path)} className="my-0.5 ml-4 border-l border-border pl-1.5">
-                  {[...projectSessions].sort((a, b) => (b.lastEventAt || 0) - (a.lastEventAt || 0)).map((session) => {
-                    const active = projectDetailOpen && currentSessionId === session.sessionId;
-                    const title = getSmartSessionTitle(session, lastMessageBySession[session.sessionId]);
-                    return (
-                      <li key={session.sessionId}>
-                        <button type="button" title={title} aria-current={active ? 'true' : undefined}
-                          onClick={() => {
-                            if (currentSessionId !== session.sessionId) setActiveRightTab(null);
-                            setCurrentSessionId(session.sessionId);
-                            setProjectDetailOpen(true);
-                            setViewMode('threads');
-                          }}
-                          className={cn('flex min-h-7 w-full items-center gap-1.5 rounded-md px-2 text-left text-xs hover:bg-surface-sidebar-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring', active && 'bg-surface-sidebar-active text-foreground')}>
-                          <Circle aria-hidden className={cn('size-2.5 shrink-0', activeSessionIds.has(session.sessionId) ? 'fill-primary text-primary' : 'text-muted-foreground')} />
-                          <span className="min-w-0 truncate">{title}</span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-                </div>
-              );
-            })}
-          </>
+          [...paths].map((path) => {
+            const projectSessions = sessions.filter((session) => session.workingDir === path && session.status === 'active');
+            const selected = activeProjectDir === path;
+            return (
+              <div key={path}>
+                <button type="button" title={path} aria-label={'Project ' + basename(path)}
+                  aria-pressed={selected} onClick={() => void selectProject(path)}
+                  className={cn(row, selected && 'bg-selection font-medium text-selection-foreground hover:bg-selection hover:text-selection-foreground')}>
+                  <Folder aria-hidden className="size-4 shrink-0" />
+                  <span className="min-w-0 flex-1 truncate">{basename(path)}</span>
+                  <span className="text-xs tabular-nums">{projectSessions.length}</span>
+                  {selected && <ChevronDown aria-hidden className="size-3 shrink-0" />}
+                </button>
+                {selected && projectSessions.length > 0 && (
+                  <ul aria-label={'Sessions in ' + basename(path)} className="my-0.5 ml-4 border-l border-border pl-1.5">
+                    {[...projectSessions].sort((a, b) => (b.lastEventAt || 0) - (a.lastEventAt || 0)).map((session) => {
+                      const active = projectDetailOpen && currentSessionId === session.sessionId;
+                      const title = getSmartSessionTitle(session, lastMessageBySession[session.sessionId]);
+                      return (
+                        <li key={session.sessionId}>
+                          <button type="button" title={title} aria-current={active ? 'true' : undefined}
+                            onClick={() => {
+                              if (currentSessionId !== session.sessionId) setActiveRightTab(null);
+                              setCurrentSessionId(session.sessionId);
+                              setProjectDetailOpen(true);
+                              setViewMode('threads');
+                            }}
+                            className={cn('flex min-h-8 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-xs text-muted-foreground outline-hidden hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring', active && 'bg-muted font-medium text-foreground')}>
+                            {pendingSessionIds.has(session.sessionId) ? (
+                              <CircleAlert role="img" aria-label="Awaiting approval" className="size-3 shrink-0 text-status-warning" />
+                            ) : (
+                              <Circle aria-hidden className={cn('size-2.5 shrink-0', activeSessionIds.has(session.sessionId) ? 'fill-primary text-primary' : 'text-muted-foreground')} />
+                            )}
+                            <span className="min-w-0 truncate">{title}</span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            );
+          })
         )}
       </div>
       <Dialog open={pickerOpen} onOpenChange={setPickerOpen}>

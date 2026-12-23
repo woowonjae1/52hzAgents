@@ -15,13 +15,13 @@ export function SidebarHeader() {
 
   return (
     <div
-      className="app-header justify-between gap-2 pe-2.5"
+      className="app-header justify-between gap-2 pe-3"
       style={{
         paddingInlineStart: 'max(0.75rem, var(--traffic-lights-inset, 0px))',
       }}
     >
       <div className="flex min-w-0 items-center gap-2">
-        <Layers2 aria-hidden className="size-4 shrink-0 text-primary" />
+        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-selection text-primary"><Layers2 aria-hidden className="size-4" /></span>
         <span title={name} className="truncate text-sm font-semibold tracking-tight">{name}</span>
       </div>
       <Hint label="Collapse sidebar">

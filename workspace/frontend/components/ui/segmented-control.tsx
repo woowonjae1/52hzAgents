@@ -32,7 +32,7 @@ export function SegmentedControl<T extends string = string>({
       role={ariaLabel ? 'group' : undefined}
       aria-label={ariaLabel}
       className={cn(
-        'inline-flex items-center p-0.5 rounded-md bg-muted border border-border select-none',
+        'inline-flex items-center rounded-lg border border-border bg-muted p-0.5 select-none',
         size === 'xs' && 'h-7 gap-0.5',
         size === 'sm' && 'h-8 gap-1',
         size === 'md' && 'h-10 gap-1',
@@ -56,7 +56,7 @@ export function SegmentedControl<T extends string = string>({
               size === 'sm' && 'px-2.5 h-7 text-xs',
               size === 'md' && 'px-3.5 h-9 text-xs',
               isSelected
-                ? 'bg-popover text-foreground shadow-(--elevation-1)'
+                ? 'bg-card text-primary shadow-(--elevation-1)'
                 : 'text-muted-foreground hover:text-foreground hover:bg-surface3/60',
               opt.disabled && 'opacity-40 cursor-not-allowed'
             )}

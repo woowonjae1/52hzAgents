@@ -6,22 +6,22 @@
 /** Dark Mode Variant **/
 @custom-variant dark (&:is(.dark *));
 
-/* Neutral work surfaces with cool blue selection and interaction accents. */
+/* Workbench surfaces, controls and state colors. */
 :root {
   --fjord-snow: #edf3f7;
   --fjord-mist: #a3bed0;
   --fjord-steel: #3a617e;
   --fjord-ink: #0f1f2e;
 
-  --background: #ffffff;
-  --foreground: #1a2029;
+  --background: #fcfdfb;
+  --foreground: #202825;
   --card: #ffffff;
   --card-foreground: var(--foreground);
   --popover: var(--card);
   --popover-foreground: var(--foreground);
-  --muted: #f2f4f7;
-  --muted-foreground: #606977;
-  --secondary: #e9edf2;
+  --muted: #e9efeb;
+  --muted-foreground: #52615b;
+  --secondary: #e1eae5;
   --secondary-foreground: var(--foreground);
 
   --surface0: var(--background);
@@ -30,13 +30,13 @@
   --surface3: color-mix(in oklab, var(--muted) 93%, var(--foreground));
   --surface4: color-mix(in oklab, var(--muted) 86%, var(--foreground));
   --surface-diff-empty: color-mix(in oklab, var(--background) 93%, var(--fjord-mist));
-  --surface-sidebar: #f5f6f8;
+  --surface-sidebar: #e9efeb;
   --surface-sidebar-hover: color-mix(in oklab, var(--surface-sidebar) 95%, var(--foreground));
   --surface-sidebar-active: color-mix(in oklab, var(--surface-sidebar) 93%, var(--foreground));
-  --surface-workspace: var(--background);
+  --surface-workspace: #e0e8e3;
   --surface-overlay: var(--popover);
   --foreground-muted: var(--muted-foreground);
-  --foreground-extra-muted: #687281;
+  --foreground-extra-muted: #61716a;
 
   --border: color-mix(in oklab, var(--fjord-ink) 11%, transparent);
   --border-chrome: color-mix(in oklab, var(--fjord-ink) 10%, transparent);
@@ -45,7 +45,7 @@
   --ring: var(--primary);
   --scrollbar-handle: color-mix(in oklab, var(--primary) 30%, transparent);
 
-  --primary: #325f9b;
+  --primary: #146653;
   --primary-foreground: white;
   --accent: var(--secondary);
   --accent-foreground: var(--secondary-foreground);
@@ -55,7 +55,7 @@
   --brand-foreground: var(--primary-foreground);
   --brand-subtle: var(--selection);
   --brand-border: var(--selection-border);
-  --selection: color-mix(in oklab, var(--primary) 11%, transparent);
+  --selection: #dceee5;
   --selection-foreground: var(--primary);
   --selection-border: color-mix(in oklab, var(--primary) 34%, transparent);
 
@@ -99,11 +99,11 @@
   --terminal-bright-cyan: #176571;
   --terminal-bright-white: var(--foreground);
 
-  --radius: 8px;
-  --chat-column: min(52rem, 100%);
+  --radius: 10px;
+  --chat-column: min(49rem, 100%);
   --reading-size: 14px;
-  --reading-leading: 1.58;
-  --reading-tracking: -0.008em;
+  --reading-leading: 1.64;
+  --reading-tracking: -0.004em;
 
   --elevation-1: 0 1px 2px rgb(15 31 46 / 0.05), 0 0 0 1px rgb(15 31 46 / 0.06);
   --elevation-2: 0 2px 4px -1px rgb(15 31 46 / 0.08), 0 1px 2px rgb(15 31 46 / 0.04), 0 0 0 1px rgb(15 31 46 / 0.06);
@@ -113,24 +113,25 @@
 }
 
 .dark {
-  --background: #16181c;
-  --foreground: #e6e9ef;
-  --card: #1f2228;
-  --popover: #24272d;
-  --muted: #23262c;
-  --muted-foreground: #a3abb7;
-  --secondary: #2a2e36;
+  --background: #181e20;
+  --foreground: #ebf1ed;
+  --card: #20292a;
+  --popover: #232c2d;
+  --muted: #253031;
+  --muted-foreground: #a8b8b1;
+  --secondary: #2c3a3a;
   --surface-diff-empty: color-mix(in oklab, var(--background) 91%, black);
-  --surface-sidebar: #121418;
-  --foreground-extra-muted: #939ba8;
+  --surface-sidebar: #13191a;
+  --surface-workspace: #101617;
+  --foreground-extra-muted: #96a7a0;
 
   --border: color-mix(in oklab, var(--fjord-mist) 17%, transparent);
   --border-chrome: color-mix(in oklab, var(--fjord-mist) 13%, transparent);
   --input: color-mix(in oklab, var(--foreground) 19%, transparent);
-  --primary: #9cc6ff;
+  --primary: #9be3c9;
   --primary-foreground: var(--fjord-ink);
   --brand-hover: color-mix(in oklab, var(--brand) 80%, var(--fjord-snow));
-  --selection: color-mix(in oklab, var(--primary) 14%, transparent);
+  --selection: #253e37;
 
   --destructive: #efa7b4;
   --destructive-foreground: var(--fjord-ink);
@@ -785,6 +786,22 @@ html {
  * which is what made the shell look assembled rather than designed.
  */
 @layer components {
+/* Inset workspace canvas on Web, with the desktop caption area kept flush. */
+.workbench-canvas {
+  --workbench-inset: 0.5rem;
+  margin: var(--workbench-inset);
+  margin-inline-start: 0;
+  border: 1px solid var(--border-chrome);
+  border-radius: 0.875rem;
+  background: var(--background);
+}
+
+:root[data-desktop] .workbench-canvas {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+
 .app-header {
   display: flex;
   align-items: center;
@@ -837,14 +854,10 @@ html {
 /* When Studio is open on desktop:
    The Studio panel occupies the rightmost column and gets the caption button reserve,
    while the main view header in the middle reverts to normal padding. */
-:root[data-desktop] [data-studio-open='true'] .flex-grow > div > .app-header,
-:root[data-desktop] [data-studio-open='true'] .flex-grow main .app-header,
-:root[data-desktop] [data-studio-open='true'] .flex-grow > div > div > .app-header,
-:root[style*="--window-controls-inset"] [data-studio-open='true'] .flex-grow > div > .app-header,
-:root[style*="--window-controls-inset"] [data-studio-open='true'] .flex-grow main .app-header,
-:root[style*="--window-controls-inset"] [data-studio-open='true'] .flex-grow > div > div > .app-header {
-  padding-inline-end: 1.25rem !important;
-  padding-right: 1.25rem !important;
+:root[data-desktop] [data-studio-open='true'] .workbench-canvas .app-header:not(aside .app-header),
+:root[style*="--window-controls-inset"] [data-studio-open='true'] .workbench-canvas .app-header:not(aside .app-header) {
+  padding-inline-end: 0.75rem !important;
+  padding-right: 0.75rem !important;
 }
 
 :root[data-desktop] aside[aria-label="Studio Panel"] .app-header,

@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils';
 // Define input size variants
 const inputVariants = cva(
   `
-    flex w-full bg-background border border-input shadow-xs shadow-black/5 transition-[color,box-shadow] text-foreground placeholder:text-muted-foreground/80
+    flex w-full bg-background border border-input transition-[border-color,box-shadow] text-foreground placeholder:text-muted-foreground/80
     focus-visible:ring-ring/30  focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2
     disabled:cursor-not-allowed disabled:opacity-60 
     [&[readonly]]:bg-muted/80 [&[readonly]]:cursor-not-allowed
@@ -16,8 +16,8 @@ const inputVariants = cva(
   {
     variants: {
       variant: {
-        lg: 'h-10 px-4 text-sm rounded-md file:pe-4 file:me-4',
-        md: 'h-8.5 px-3 text-[0.8125rem] leading-(--text-sm--line-height) rounded-md file:pe-3 file:me-3',
+        lg: 'h-10 px-4 text-sm rounded-lg file:pe-4 file:me-4',
+        md: 'h-8.5 px-3 text-[0.8125rem] leading-(--text-sm--line-height) rounded-lg file:pe-3 file:me-3',
         sm: 'h-7 px-2.5 text-xs rounded-md file:pe-2.5 file:me-2.5',
       },
     },

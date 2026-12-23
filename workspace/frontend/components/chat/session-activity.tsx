@@ -1,7 +1,9 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Activity, ChevronRight, CircleAlert, CornerDownRight, FileDiff, ListTree } from 'lucide-react';
+import {
+  Activity, ChevronRight, CircleAlert, CornerDownRight, FileDiff, Files, ListTree, ShieldCheck, ShieldX,
+} from 'lucide-react';
 import type { TurnDiffSelection } from '@/components/layout/layout-context';
 import { EventLinePre } from '@/components/ai-elements/event-line';
 import { BadgeDot } from '@/components/ui/badge';
@@ -30,7 +32,7 @@ type ActivityRow = {
   agentName: string;
   time: string | null;
 } & (
-  | { kind: 'event'; label: string }
+  | { kind: 'event'; label: string; decision?: 'approved' | 'denied' }
   | { kind: 'files'; changes: Omit<TurnDiffSelection, 'path'> }
   | {
     kind: 'tool';
@@ -50,11 +52,24 @@ const timeFormat = new Intl.DateTimeFormat(undefined, {
 function collectActivity(messages: WorkspaceMessage[], pending: PendingAction[]): ActivityRow[] {
   const attentionIds = new Set(pending.map((action) => action.id));
   const recordedTurns = new Set<string>();
+  const approvals = new Map(messages.flatMap((message) => {
+    const request = message.metadata.tool_approval_request;
+    return request?.approval_id ? [[request.approval_id, message] as const] : [];
+  }));
   const rows: ActivityRow[] = [];
   for (const message of resolveToolPairs(messages).slice().reverse()) {
     const { messageId, senderName, createdAt, metadata, sessionId } = message;
     const row = { id: messageId, messageId, agentName: senderName, time: createdAt };
     if (message.senderType !== 'agent') {
+      const response = metadata.tool_approval_response;
+      const request = response && approvals.get(response.approval_id);
+      if (typeof response?.granted === 'boolean' && request?.sessionId === sessionId) {
+        rows.push({
+          ...row, kind: 'event', agentName: request.senderName, messageId: request.messageId,
+          label: response.granted ? 'Tool approved' : 'Tool denied',
+          decision: response.granted ? 'approved' : 'denied',
+        });
+      }
       if (isAssignmentPlan(metadata.assignments)) {
         metadata.assignments.items.forEach(({ agent, instruction }, index) => {
           rows.push({ ...row, id: messageId + ':' + index, agentName: agent, kind: 'event',
@@ -88,7 +103,7 @@ function collectActivity(messages: WorkspaceMessage[], pending: PendingAction[])
         ? step.summary.slice(label.length + 1)
         : step.summary;
       const rawStatus = String(metadata.tool_status ?? metadata.status ?? '').toLowerCase();
-      const status = rawStatus === 'failed' || rawStatus === 'error' ? 'error'
+      const status = ['failed', 'error', 'blocked', 'denied', 'timed_out'].includes(rawStatus) ? 'error'
         : rawStatus === 'pending' ? 'pending'
         : rawStatus === 'running' || rawStatus === 'in_progress' ? 'running'
         : undefined;
@@ -121,11 +136,12 @@ function ActivityTool({
   onReveal: (id: string) => void;
 }) {
   const { Icon, input, output, status } = row;
+  const statusText = status === 'error' ? 'Unsuccessful' : status === 'pending' ? 'Pending' : status === 'running' ? 'Running' : null;
   const line = (
     <TraceLine status={status}>
       <TraceIcon><Icon /></TraceIcon>
       <TraceTitle className={status ? undefined : 'text-foreground'}>{row.label}</TraceTitle>
-      {row.summary && <TraceDescription>{row.summary}</TraceDescription>}
+      {row.summary && <TraceDescription title={row.summary}>{row.summary}</TraceDescription>}
     </TraceLine>
   );
 
@@ -133,6 +149,7 @@ function ActivityTool({
     return (
       <Button type="button" variant="ghost" size="sm" onClick={() => onReveal(row.messageId)} className="h-6 max-w-full justify-start gap-1 px-1.5">
         {line}
+        {statusText && <span className="shrink-0 text-[10px] text-muted-foreground">{statusText}</span>}
         <CornerDownRight aria-hidden className="size-3 shrink-0" />
       </Button>
     );
@@ -140,7 +157,10 @@ function ActivityTool({
 
   return (
     <TraceCollapsible className="min-w-0 flex-1">
-      <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
+      <TraceCollapsibleTrigger className="w-full justify-start">
+        {line}
+        {statusText && <span className="ml-auto shrink-0 text-[10px] text-muted-foreground">{statusText}</span>}
+      </TraceCollapsibleTrigger>
       <TraceCollapsibleContent className="select-text">
         {input && (
           <div className="space-y-1">
@@ -177,7 +197,6 @@ export function SessionActivity({
 }) {
   const rows = useMemo(() => collectActivity(messages, pending), [messages, pending]);
   const [agentFilter, setAgentFilter] = useState<string | null>(null);
-  const [expanded, setExpanded] = useState(() => pending.length > 0);
   const queued = useMemo(() => {
     const waiting = new Map<string, string>();
     for (const message of messages) {
@@ -204,23 +223,30 @@ export function SessionActivity({
   ])];
   const filteredAgent = agentFilter && agentNames.includes(agentFilter) ? agentFilter : null;
   const shown = rows.filter((row) => !filteredAgent || row.agentName === filteredAgent);
+  const latestToolByAgent = new Map<string, Extract<ActivityRow, { kind: 'tool' }>>();
+  for (const row of rows) {
+    if (row.kind === 'tool' && !latestToolByAgent.has(row.agentName)) latestToolByAgent.set(row.agentName, row);
+  }
   const hasRun = turns.some((turn) => turn.state === 'running') || queued.size > 0;
   const relevantAgents = agentNames.length ? agents.filter((agent) => agentNames.includes(agent.agentName)) : agents;
   const hasAvailableAgent = relevantAgents.some((agent) => agent.status === 'online' || agent.status === 'launching');
 
   return (
-    <section aria-label="Session activity" className="flex h-full min-h-0 flex-col bg-surface2">
+    <section aria-label="Session activity" className="flex h-full min-h-0 flex-col bg-card">
       {pending.length > 0 && (
-        <section aria-label="Needs attention" className="shrink-0 border-b border-border bg-background px-3 py-2.5">
-          <h2 className="mb-1 flex items-center gap-2 text-xs font-semibold text-status-warning">
-            <CircleAlert className="size-3.5" /> Needs attention <span className="tabular-nums">{pending.length}</span>
+        <section aria-label="Needs attention" className="shrink-0 border-b border-border bg-status-muted-warning/45 px-3 py-3">
+          <h2 className="mb-1.5 flex items-center gap-2 text-xs font-semibold">
+            <CircleAlert aria-hidden className="size-3.5 text-status-warning" /> Needs attention
+            <span className="ml-auto rounded bg-status-muted-warning px-1.5 py-0.5 tabular-nums text-status-warning">{pending.length}</span>
           </h2>
-          <div className="max-h-36 overflow-y-auto">
+          <div className="max-h-36 divide-y divide-border/70 overflow-y-auto rounded-lg border border-status-warning/20 bg-card">
             {pending.map(({ id, agentName, label }) => (
               <button key={id} type="button" onClick={() => onReveal(id)} aria-label={label}
                 className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
-                <span className="min-w-0 flex-1 truncate font-medium">{agentName}</span>
-                <span className="text-xs text-muted-foreground">{label}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-xs font-medium">{label}</span>
+                  <span className="block truncate text-xs text-muted-foreground">{agentName}</span>
+                </span>
                 <CornerDownRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
               </button>
             ))}
@@ -229,8 +255,8 @@ export function SessionActivity({
       )}
 
       {agentNames.length > 0 && (
-        <section aria-label="Agents in this session" className="shrink-0 border-b border-border px-3 py-2.5">
-          <div className="mb-1 flex items-center justify-between">
+        <section aria-label="Agents in this session" className="shrink-0 border-b border-border bg-surface2 px-3 py-3">
+          <div className="mb-1.5 flex items-center justify-between">
             <h2 className="text-xs font-semibold">Agents</h2>
             {rows.length > 0 && <Button type="button" variant="ghost" size="sm" aria-pressed={filteredAgent === null}
               onClick={() => setAgentFilter(null)} className={cn('h-6', filteredAgent === null && 'bg-muted text-foreground')}>
@@ -252,16 +278,28 @@ export function SessionActivity({
                 approval: 'Needs attention', queued: 'Queued', error: 'Failed', running: 'Running',
                 completed: 'Completed', ready: 'Ready', offline: 'Offline',
               }[state];
+              const latestTool = latestToolByAgent.get(name);
+              const toolStartedDuringTurn = turn?.startedAt && latestTool?.time
+                && Date.parse(latestTool.time) >= Date.parse(turn.startedAt);
+              const currentTool = state === 'running' && toolStartedDuringTurn
+                && (latestTool.status === 'running' || latestTool.status === 'pending') ? latestTool : null;
+              const currentAction = currentTool && [currentTool.label, currentTool.summary].filter(Boolean).join(' · ');
               return (
                 <button key={name} type="button" aria-pressed={filteredAgent === name}
+                  aria-label={name + ' ' + label} aria-description={currentAction || undefined}
                   onClick={() => setAgentFilter(filteredAgent === name ? null : name)}
                   className={cn(
-                    'flex min-h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                    'flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-[13px] hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
                     filteredAgent === name && 'bg-selection hover:bg-selection',
                   )}>
                   <BadgeDot aria-hidden className={cn('shrink-0 opacity-100', statusStyles[state])} />
-                  <span className="min-w-0 flex-1 truncate font-medium">{name}</span>
-                  <span className={cn('text-xs', statusStyles[state])}>{label}</span>
+                  <span className="min-w-0 flex-1 py-1">
+                    <span className="block truncate font-medium">{name}</span>
+                    {currentAction && <span className="block truncate text-xs text-muted-foreground" title={currentAction}>{currentAction}</span>}
+                  </span>
+                  <span className={cn('max-w-[55%] truncate rounded px-1.5 py-0.5 text-[11px]', statusStyles[state],
+                    state === 'approval' ? 'bg-status-muted-warning' : state === 'running' ? 'bg-selection' : 'bg-muted')}
+                    title={label}>{label}</span>
                 </button>
               );
             })}
@@ -271,9 +309,12 @@ export function SessionActivity({
 
       <div className="flex min-h-0 flex-1 flex-col bg-background">
         {rows.length > 0 && (
-          <div className="flex min-h-9 shrink-0 items-center gap-2 border-b border-border px-3 text-xs font-semibold">
-            <ListTree className="size-3.5 text-muted-foreground" /> Timeline
-            <span className="ml-auto truncate font-normal text-muted-foreground">{filteredAgent ?? 'Newest first'}</span>
+          <div className="flex min-h-10 shrink-0 items-center gap-2 border-b border-border bg-card px-3 text-xs font-semibold">
+            <ListTree aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+            <h2>Execution log</h2>
+            <span className="ml-auto shrink-0 tabular-nums font-normal text-muted-foreground">
+              {shown.length}{filteredAgent && ' / ' + rows.length}
+            </span>
           </div>
         )}
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-2">
@@ -305,13 +346,17 @@ export function SessionActivity({
               const time = row.time ? new Date(row.time) : null;
               const stamp = time && !Number.isNaN(time.getTime()) ? timeFormat.format(time) : '';
               return (
-                <div key={row.id} role="listitem" className="min-w-0 border-l border-border pl-2 pb-2">
+                <div key={row.id} role="listitem" className="relative min-w-0 border-l border-border pb-3 pl-3 before:absolute before:-left-[3px] before:top-2 before:size-[5px] before:rounded-full before:bg-muted-foreground/50">
                   <div className="flex min-w-0 items-center justify-between gap-2 px-1.5 text-[11px] text-muted-foreground">
                     <span className="truncate font-medium" title={row.agentName}>{row.agentName}</span>
                     <time className="shrink-0 tabular-nums">{stamp}</time>
                   </div>
                   {row.kind === 'files' ? (
-                    <div className="mt-1 rounded-md border border-border bg-surface2">
+                    <div className="mt-1 overflow-hidden rounded-lg border border-border bg-surface2">
+                      <div className="flex items-center gap-1.5 border-b border-border bg-background px-2 py-1.5 text-xs text-muted-foreground">
+                        <Files aria-hidden className="size-3.5 shrink-0" />
+                        {row.changes.files.length} {row.changes.files.length === 1 ? 'file changed' : 'files changed'}
+                      </div>
                       {row.changes.files.map((file) => {
                         const selection = { ...row.changes, path: file.path };
                         const active = selectedDiff?.turnId === selection.turnId && selectedDiff.path === file.path;
@@ -333,6 +378,8 @@ export function SessionActivity({
                   ) : (
                     <Button type="button" variant="ghost" size="sm" title={row.label} onClick={() => onReveal(row.messageId)}
                       className="h-auto min-h-7 max-w-full justify-start gap-2 px-1.5 text-left text-xs font-normal">
+                      {row.decision === 'approved' && <ShieldCheck aria-hidden className="size-3.5 text-status-success" />}
+                      {row.decision === 'denied' && <ShieldX aria-hidden className="size-3.5 text-status-warning" />}
                       <span className="min-w-0 truncate">{row.label}</span>
                       <CornerDownRight aria-hidden className="size-3 shrink-0 text-muted-foreground" />
                     </Button>

@@ -1,5 +1,6 @@
 'use client';
 
+import { useMarkApprovalAnswered } from './pending-approvals';
 import { ArrowRightLeft } from 'lucide-react';
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { Hint } from '@/components/ui/hint';
@@ -125,6 +126,7 @@ export const ChatMessage = memo(function ChatMessage({
   const decisionStatus = isDecisionAnswered ? 'answered' : localDecisionStatus;
   const currentDecisionAnswers = localAnswers || savedDecisionAnswers;
 
+  const markApprovalAnswered = useMarkApprovalAnswered();
   const approvalRequest = message.metadata?.tool_approval_request;
   const currentApproved = isApproved || localStatus === 'approved';
   const currentRejected = isRejected || localStatus === 'rejected';
@@ -153,6 +155,7 @@ export const ChatMessage = memo(function ChatMessage({
         },
         visibility: 'channel',
       });
+      markApprovalAnswered(message.sessionId, approvalRequest.approval_id);
     } catch {
       toast.error('Failed to submit approval');
       setLocalStatus('pending');
@@ -181,6 +184,7 @@ export const ChatMessage = memo(function ChatMessage({
         },
         visibility: 'channel',
       });
+      markApprovalAnswered(message.sessionId, approvalRequest.approval_id);
     } catch {
       toast.error('Failed to submit rejection');
       setLocalStatus('pending');

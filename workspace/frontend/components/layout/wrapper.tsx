@@ -27,6 +27,7 @@ import { syncDesktopAttributes } from '@/lib/desktop';
 
 import { SignalMark } from '@/components/brand/signal-mark';
 import { WorkbenchLayout } from '@/components/workbench/workbench-layout';
+import { PendingApprovalsProvider } from '@/components/chat/pending-approvals';
 
 export function WorkspaceLoadingScreen() {
   return (
@@ -60,8 +61,10 @@ const MIN_DOCKED_WIDTH = 680;
 export function Wrapper() {
   return (
     <SessionMessagesProvider>
-      <WrapperInner />
-      <ConnectAgentDialog />
+      <PendingApprovalsProvider>
+        <WrapperInner />
+        <ConnectAgentDialog />
+      </PendingApprovalsProvider>
     </SessionMessagesProvider>
   );
 }
@@ -149,30 +152,18 @@ function WrapperInner() {
 
   if (isMobile) {
     return (
-      <div className="flex flex-col h-screen h-dvh w-full bg-surface0 [&_.container-fluid]:px-5">
+      <div className="flex h-dvh w-full flex-col bg-surface-workspace [&_.container-fluid]:px-5">
         <MobileHeader />
-        <div className="relative flex-1 min-h-0 pt-[var(--header-height-mobile)] pb-[env(safe-area-inset-bottom)]">
-          {isHome ? (
-            <div className="h-full mx-2 my-1.5 bg-card overflow-hidden border border-border dark:border-border rounded-xl shadow-sm">
-              <HomeDashboard />
-            </div>
-          ) : viewMode === 'settings' ? (
-            <div className="h-full mx-2 my-1.5 bg-card overflow-hidden border border-border dark:border-border rounded-xl shadow-sm">
-              <SettingsView />
-            </div>
-          ) : mobilePane === 'list' ? (
-            <div className="h-full mx-2 my-1.5 bg-card overflow-hidden border border-border dark:border-border rounded-xl shadow-sm flex flex-col">
-              {viewMode === 'threads' && <ThreadList />}
-            </div>
-          ) : (
-            <div className="relative h-full bg-card overflow-hidden border border-border dark:border-border rounded-xl shadow-sm">
-              {viewMode === 'threads' && (
+        <div className="flex min-h-0 flex-1 flex-col px-1.5 pt-[calc(var(--header-height-mobile)+0.375rem)] pb-[max(0.375rem,env(safe-area-inset-bottom))]">
+          <div className="relative min-h-0 flex-1 overflow-hidden rounded-xl border border-border bg-background">
+            {isHome ? <HomeDashboard />
+              : viewMode === 'settings' ? <SettingsView />
+              : viewMode === 'threads' && (mobilePane === 'list' ? <ThreadList /> : (
                 <main className="h-full">
                   <ChatView />
                 </main>
-              )}
-            </div>
-          )}
+              ))}
+          </div>
         </div>
         {isAgentPanelOpen && <AgentProfilePanel key={selectedAgentName} />}
         <GlobalShortcuts />

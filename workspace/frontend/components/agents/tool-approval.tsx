@@ -82,7 +82,7 @@ function getStatusBadgeClass(status: ToolApprovalStatus) {
   if (status === "denied" || status === "error") {
     return "bg-destructive/10 text-destructive";
   }
-  return status === "pending" ? "bg-muted text-foreground" : "bg-muted text-muted-foreground";
+  return status === "pending" ? "bg-status-muted-warning text-status-warning" : "bg-muted text-muted-foreground";
 }
 
 export function ToolApprovalCode({
@@ -147,10 +147,10 @@ export function ToolApproval({
     <ApprovalItem
       data-state={status}
       aria-busy={busy}
-      className={className}
+      className={cn(status === 'pending' && 'border-status-warning/35', className)}
     >
-      <ApprovalItemHeader className="p-3">
-        <ApprovalItemMedia className={cn(error && "text-destructive")}>
+      <ApprovalItemHeader className="px-4 py-3">
+        <ApprovalItemMedia className={cn(error && "text-destructive", pending && "bg-status-muted-warning text-status-warning")}>
           {busy ? (
             <LoaderCircle className={cn("size-4", !reduce && "animate-spin")} />
           ) : error ? (
@@ -191,7 +191,7 @@ export function ToolApproval({
               aria-expanded={currentOpen}
               aria-controls={detailsId}
               onClick={() => setOpen(!currentOpen)}
-              className="-ms-1.5 mt-1 h-6 gap-1 px-1.5"
+              className="-ms-1.5 mt-1 h-6 w-fit gap-1 px-1.5"
             >
               View details
               <motion.span
@@ -204,22 +204,13 @@ export function ToolApproval({
             </Button>
           ) : null}
         </ApprovalItemContent>
-        {pending && (
-          <ApprovalItemActions className="ms-auto">
-            <Button type="button" variant="outline" size="sm" onClick={onDeny}>Deny</Button>
-            {onAlwaysAllow && (
-              <Button type="button" variant="outline" size="sm" onClick={onAlwaysAllow}>Always allow</Button>
-            )}
-            <Button type="button" size="sm" onClick={onApprove}>Allow once</Button>
-          </ApprovalItemActions>
-        )}
       </ApprovalItemHeader>
 
       <AgentDisclosure
         id={detailsId}
         open={currentOpen}
       >
-        <dl className="mx-3 mb-3 grid gap-2 rounded-md border border-border bg-muted/60 p-2.5">
+        <dl className="mx-4 mb-3 grid gap-2 rounded-lg border border-border bg-surface2 p-3">
           {parameters.map((parameter) => (
             <div
               key={parameter.id}
@@ -234,6 +225,15 @@ export function ToolApproval({
         </dl>
       </AgentDisclosure>
 
+      {pending && (
+        <ApprovalItemActions className="justify-end border-t border-border bg-surface2 px-4 py-2.5">
+          <Button type="button" variant="ghost" size="sm" onClick={onDeny}>Deny</Button>
+          {onAlwaysAllow && (
+            <Button type="button" variant="outline" size="sm" onClick={onAlwaysAllow}>Always allow</Button>
+          )}
+          <Button type="button" size="sm" onClick={onApprove}>Allow once</Button>
+        </ApprovalItemActions>
+      )}
     </ApprovalItem>
   );
 }

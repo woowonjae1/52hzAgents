@@ -78,7 +78,7 @@ function DropdownMenuSubContent({
         sideOffset={sideOffset}
         alignOffset={alignOffset}
         className={cn(
-          'space-y-0.5 z-50 min-w-[8rem] overflow-hidden rounded-lg border border-border bg-popover p-1 text-foreground shadow-(--elevation-4) data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0  motion-safe:data-[side=bottom]:slide-in-from-top-1 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 motion-safe:data-[side=top]:slide-in-from-bottom-1',
+          'space-y-0.5 z-50 min-w-[8rem] overflow-hidden rounded-xl border border-border bg-popover p-1.5 text-foreground shadow-(--elevation-4) data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0  motion-safe:data-[side=bottom]:slide-in-from-top-1 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 motion-safe:data-[side=top]:slide-in-from-bottom-1',
           className,
         )}
         {...props}
@@ -89,7 +89,7 @@ function DropdownMenuSubContent({
 
 function DropdownMenuContent({
   className,
-  sideOffset = 4,
+  sideOffset = 6,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Content>) {
   return (
@@ -129,8 +129,8 @@ function DropdownMenuItem({
       data-slot="dropdown-menu-item"
       className={cn(
         'text-foreground relative flex cursor-default select-none items-center gap-2 rounded-md px-2 py-1.5 text-[13px] font-medium outline-hidden transition-colors data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg:not([role=img]):not([class*=text-])]:opacity-60 [&_svg:not([class*=size-])]:size-4 [&_svg]:shrink-0',
-        'focus:bg-secondary',
-        'data-[active=true]:bg-secondary',
+        'focus:bg-selection focus:text-selection-foreground',
+        'data-[active=true]:bg-selection',
         inset && 'ps-8',
         variant === 'destructive' &&
           'text-destructive hover:text-destructive focus:text-destructive hover:bg-destructive/10 focus:bg-destructive/10 data-[active=true]:bg-destructive/10',

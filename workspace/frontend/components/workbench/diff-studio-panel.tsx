@@ -203,9 +203,9 @@ export function DiffStudioPanel() {
   }
 
   return (
-    <div className="flex flex-col h-full bg-surface0 select-text overflow-hidden">
+    <div className="@container flex flex-col h-full bg-surface0 select-text overflow-hidden">
       {/* Top Meta Sub-Bar */}
-      <div className="flex items-center justify-between px-3 py-1.5 border-b border-border/50 bg-surface1/60 select-none shrink-0 text-2xs">
+      <div className="flex min-h-10 items-center justify-between gap-2 px-3 border-b border-border bg-surface2 select-none shrink-0 text-2xs">
         <div className="flex items-center gap-2 min-w-0">
           <div className="flex items-center gap-1.5 font-mono text-2xs text-foreground font-semibold">
             <GitBranch className="size-3 text-primary shrink-0" />
@@ -301,10 +301,10 @@ export function DiffStudioPanel() {
           <p className="text-xs font-semibold text-foreground">Working Tree Clean</p>
         </div>
       ) : (
-        <div className="flex flex-1 min-h-0 overflow-hidden">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden @2xl:flex-row">
           {/* Left File Tree Sidebar */}
           {showFileTree && (
-            <div className="w-56 md:w-64 shrink-0 h-full border-r border-border">
+            <div className="h-[min(28%,10rem)] min-h-20 shrink-0 overflow-hidden border-b border-border bg-surface2 @2xl:h-full @2xl:w-52 @2xl:border-b-0 @2xl:border-r">
               <FileTree
                 files={files}
                 selectedPath={selectedPath}
@@ -315,16 +315,16 @@ export function DiffStudioPanel() {
           )}
 
           {/* Right Diff Workspace */}
-          <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden bg-surface0">
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface0">
             {/* Active File Review Bar */}
             {selectedPath && (
-              <div className="flex items-center justify-between px-3.5 py-1.5 bg-surface1/50 border-b border-border/50 text-2xs select-none shrink-0">
+              <div className="flex items-center justify-between px-3 py-2 bg-card border-b border-border text-2xs select-none shrink-0">
                 <div className="flex items-center gap-1.5 font-mono text-foreground-muted truncate min-w-0">
                   <FileCode2 className="size-3.5 text-foreground-extra-muted shrink-0" />
                   <span className="truncate">{selectedPath}</span>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
-                  <span className="hidden sm:inline-flex items-center gap-1 text-3xs text-foreground-extra-muted">
+                  <span className="hidden @lg:inline-flex items-center gap-1 text-3xs text-foreground-extra-muted">
                     <MessageSquarePlus className="size-3 text-primary/80" />
                     <span>Click any line to comment</span>
                   </span>

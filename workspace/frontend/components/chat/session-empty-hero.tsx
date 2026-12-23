@@ -1,6 +1,6 @@
 'use client';
 
-import { FileDiff, Terminal, Search, ArrowUpRight } from 'lucide-react';
+import { FileDiff, Terminal, Search, ArrowUpRight, SquarePen } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 const prompts = [
@@ -19,10 +19,13 @@ interface SessionEmptyHeroProps {
 
 export function SessionEmptyHero({ onlineAgentCount, agentActionLabel, onAgentAction, onSelectPrompt, children }: SessionEmptyHeroProps) {
   return (
-    <div data-chat-empty-hero className="mx-auto my-auto w-full max-w-[43rem] overflow-y-auto px-5 py-10 sm:px-8">
-      <h1 className="mb-5 text-[26px] font-semibold tracking-tight sm:text-[30px]">
-        What can I help you build?
-      </h1>
+    <div data-chat-empty-hero className="mx-auto my-auto w-full max-w-[45rem] overflow-y-auto px-5 py-9 sm:px-10">
+      <div className="mb-5 flex items-center gap-3">
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-selection text-primary">
+          <SquarePen aria-hidden className="size-5" />
+        </span>
+        <h1 className="text-2xl font-semibold tracking-tight sm:text-[28px]">Start a task</h1>
+      </div>
       <div data-empty-composer-dock>{children}</div>
       {onlineAgentCount === 0 ? (
         <div className="mt-4 flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
@@ -32,11 +35,11 @@ export function SessionEmptyHero({ onlineAgentCount, agentActionLabel, onAgentAc
           </button>
         </div>
       ) : (
-        <div data-empty-suggestions className="mt-4 flex flex-wrap gap-2">
+        <div data-empty-suggestions className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
           {prompts.map(({ icon: Icon, title, prompt }) => (
             <button key={title} onClick={() => onSelectPrompt(prompt)}
-              className="inline-flex items-center gap-2 rounded-md border border-border px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/45">
-              <Icon className="size-3.5" />{title}
+              className="flex min-h-11 min-w-0 items-center gap-2 rounded-lg border border-border bg-surface2 px-3 py-2 text-left text-xs font-medium text-foreground transition-colors hover:border-selection-border hover:bg-selection focus-visible:ring-2 focus-visible:ring-ring/45">
+              <Icon aria-hidden className="size-3.5 shrink-0 text-primary" /><span className="min-w-0">{title}</span>
             </button>
           ))}
         </div>

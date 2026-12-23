@@ -54,11 +54,10 @@ export function ToolConfirmation({
   return (
     <ToolApproval
       tool={toolName || 'tool'}
-      title={toolName ? `Run ${toolName}?` : 'Run this tool?'}
-      description="The agent needs permission before this runs."
+      title="Tool permission"
       parameters={parameters}
       status={status}
-      defaultOpen={true}
+      defaultOpen={status === 'pending'}
       onApprove={() => void onApprove()}
       onDeny={() => void onDeny()}
       className={className}

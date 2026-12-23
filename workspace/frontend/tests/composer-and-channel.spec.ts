@@ -235,6 +235,15 @@ test.describe('Composer & Channel Header Regression Tests', () => {
     await expect(page.getByRole('button', { name: /@claude-architect.*Online/ })).toBeVisible();
     await textarea.press('Enter');
     await expect(textarea).toHaveValue('@claude-architect ');
+    await textarea.fill('@claude-architect Audit validation\n@deepseek-reviewer Check test coverage');
+    const preview = page.getByRole('region', { name: 'Assignment preview' });
+    await preview.getByRole('button', { name: 'Split by agent' }).click();
+    await expect(preview.getByRole('listitem')).toHaveCount(2);
+    await expect(preview.getByRole('listitem').nth(0)).toContainText('Audit validation');
+    await expect(preview.getByRole('listitem').nth(1)).toContainText('Check test coverage');
+    await preview.getByRole('button', { name: 'Send as one' }).click();
+    await expect(preview.getByRole('listitem')).toHaveCount(0);
+    await expect(textarea).toHaveValue('@claude-architect Audit validation\n@deepseek-reviewer Check test coverage');
 
     expect(errors, `Uncaught errors in PromptComposer: ${errors.join('\n')}`).toEqual([]);
   });
@@ -276,7 +285,7 @@ test.describe('Composer & Channel Header Regression Tests', () => {
     expect(errors, `Uncaught errors in Sidebar toggle: ${errors.join('\n')}`).toEqual([]);
   });
 
-  test('Fresh workbench session displays Claude Desktop welcome canvas and populates prompt suggestions', async ({ page }) => {
+  test('Fresh workbench session displays the task composer and populates prompt suggestions', async ({ page }) => {
     const errors = attachErrorGuards(page);
 
     await page.goto('/default/', { waitUntil: 'domcontentloaded' });
@@ -292,8 +301,8 @@ test.describe('Composer & Channel Header Regression Tests', () => {
     const headerTitle = page.locator('main .app-header h2:has-text("New Session")');
     await expect(headerTitle).toBeVisible();
 
-    // 3. Verify Claude Desktop welcome screen greeting
-    const greeting = page.locator('text=/what can I help you build/i');
+    // 3. Verify the new task heading
+    const greeting = page.getByRole('heading', { name: 'Start a task' });
     await expect(greeting).toBeVisible();
 
     // 4. Verify prompt inspiration pills

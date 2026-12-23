@@ -59,7 +59,7 @@ export function TurnDiffPanel({
 
   return (
     <section aria-label="Execution diff" className="flex h-full min-h-0 flex-col overflow-hidden bg-surface0">
-      <div className="flex shrink-0 items-center gap-2 border-b border-border bg-surface2 px-2.5 py-1.5 text-2xs">
+      <div className="flex shrink-0 items-center gap-2 border-b border-border bg-surface2 px-3 py-2 text-xs">
         <Button
           type="button"
           variant="ghost"
@@ -79,7 +79,7 @@ export function TurnDiffPanel({
         onValueChange={(path) => onSelect({ ...selection, path })}
         className="flex min-h-0 flex-1 flex-col"
       >
-        <TabsList aria-label="Files from this execution" className="shrink-0 border-b border-border bg-surface2 px-2.5">
+        <TabsList aria-label="Files from this execution" className="shrink-0 border-b border-border bg-card px-3">
           {files.map((file) => (
             <TabsTrigger key={file.path} value={file.path} title={file.path} className="max-w-48 font-mono text-2xs">
               <FileDiff className="size-3 shrink-0" />
@@ -91,7 +91,7 @@ export function TurnDiffPanel({
           <TabsContent key={file.path} value={file.path} className="flex-1 overflow-hidden">
             {file.path === selectedPath && (
               <div className="flex h-full min-h-0 flex-col">
-                <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-border/65 px-3 py-2">
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-border bg-surface2 px-3 py-2.5">
                   <span className="min-w-0 truncate font-mono text-2xs text-foreground" title={selectedPath}>{selectedPath}</span>
                   <span className="text-3xs text-foreground-muted">{activeResult?.diff != null && (activeResult.snapshot ? 'Before → after execution' : 'Turn baseline → current checkout')}</span>
                 </div>

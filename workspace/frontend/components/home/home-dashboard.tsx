@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button';
 import { summarizeAgentTurns, useAgentTurns } from '@/lib/use-agent-turns';
 import { cn } from '@/lib/utils';
 import { useWorkspace } from '@/lib/workspace-context';
-import { usePendingToolApprovals } from './use-home-attention';
+import { usePendingApprovals } from '@/components/chat/pending-approvals';
 
 const statusStyles = {
   Working: 'bg-primary',
@@ -23,7 +23,7 @@ export function HomeDashboard() {
   const { agents, sessions, workingAgentNames, setCurrentSessionId, setActiveProjectDir } = useWorkspace();
   const { setViewMode, isMobile, openMobileDetail, openAgentConnect, setSelectedAgentName, setProjectDetailOpen, setActiveRightTab } = useLayout();
   const { rows: turnRows } = useAgentTurns();
-  const approvals = usePendingToolApprovals(sessions);
+  const { approvals } = usePendingApprovals();
   const [filter, setFilter] = useState<'all' | 'working' | 'offline'>('all');
   const roster = agents.map((agent) => {
     const turns = summarizeAgentTurns(turnRows, agent.agentName);
@@ -49,24 +49,24 @@ export function HomeDashboard() {
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-background">
+    <div className="@container flex h-full min-h-0 flex-col bg-background">
       <header className="app-header gap-2 px-4">
         <SidebarExpandButton className="-ml-1" />
-        <h1 className="text-sm font-semibold">Agent Team</h1>
+        <h1 className="text-[15px] font-semibold tracking-tight">Agent Team</h1>
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto bg-surface2">
-        <div className="mx-auto grid w-full max-w-7xl content-start gap-5 p-4 sm:p-6 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,0.48fr)]">
-          <section aria-labelledby="agent-roster-title" className="min-w-0 overflow-hidden rounded-lg border border-border bg-background">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3.5">
+        <div className="mx-auto grid w-full max-w-6xl content-start gap-5 p-4 @lg:p-7 @4xl:grid-cols-[minmax(0,1fr)_minmax(15rem,0.48fr)]">
+          <section aria-labelledby="agent-roster-title" className="min-w-0 overflow-hidden rounded-2xl border border-border bg-card shadow-2xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface2 px-4 py-4 @lg:px-5">
               <div className="flex min-w-0 items-center gap-2">
-                <Radio className="size-4 text-primary" aria-hidden="true" />
-                <h2 id="agent-roster-title" className="text-base font-semibold">Agents</h2>
+                <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-selection text-primary"><Radio className="size-4" aria-hidden="true" /></span>
+                <h2 id="agent-roster-title" className="text-lg font-semibold tracking-tight">Agents</h2>
               </div>
               <Button type="button" size="sm" onClick={openAgentConnect}><Plus className="size-3.5" /> Connect agent</Button>
             </div>
 
-            <div role="group" aria-label="Filter agents" className="flex flex-wrap gap-1 border-b border-border px-3 py-2">
+            <div role="group" aria-label="Filter agents" className="flex flex-wrap gap-1 border-b border-border px-3 py-2.5 @lg:px-4">
               {([
                 ['all', 'All agents', roster.length],
                 ['working', 'Running', workingCount],
@@ -74,8 +74,8 @@ export function HomeDashboard() {
               ] as const).map(([id, label, count]) => (
                 <Button type="button" variant="ghost" size="sm" key={id}
                   aria-pressed={id === filter} onClick={() => setFilter(id)}
-                  className={cn('h-7 gap-1.5', id === filter && 'bg-muted text-foreground')}>
-                  {label}<span className="tabular-nums text-muted-foreground">{count}</span>
+                  className={cn('h-7 gap-1.5 rounded-md', id === filter && 'bg-selection text-selection-foreground hover:bg-selection hover:text-selection-foreground')}>
+                  {label}<span className="text-[11px] tabular-nums text-muted-foreground">{count}</span>
                 </Button>
               ))}
             </div>
@@ -85,14 +85,14 @@ export function HomeDashboard() {
                 {roster.length === 0 ? 'Connect an agent to start working.' : filter === 'working' ? 'No agents are running a task.' : 'No agents are offline.'}
               </p>
             ) : (
-              <ul className="divide-y divide-border">
+              <ul className="grid gap-2 p-3 @4xl:grid-cols-2">
                 {visibleAgents.map(({ agent, state, running }) => {
                   const waiting = actionCounts.get(agent.agentName) ?? 0;
                   return (
-                    <li key={agent.agentName} className="px-3 py-2">
+                    <li key={agent.agentName} className="min-w-0 rounded-xl border border-border bg-background p-1.5">
                       <button type="button" aria-label={agent.agentName + ' ' + state.toLowerCase()}
                         onClick={() => setSelectedAgentName(agent.agentName)}
-                        className="grid min-h-12 w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2.5 rounded-md px-2 py-1.5 text-left hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">
+                        className="grid min-h-12 w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">
                         <AgentAvatar name={agent.agentName} agentType={agent.agentType} size={26} />
                         <span className="min-w-0">
                           <span className="block truncate text-sm font-semibold">{agent.agentName}</span>
@@ -131,8 +131,8 @@ export function HomeDashboard() {
             )}
           </section>
 
-          <section aria-labelledby="home-attention-title" className={cn("min-w-0 self-start overflow-hidden rounded-lg border border-border bg-background", approvals.length > 0 && "order-first lg:order-none")}>
-            <div className="flex items-center gap-2 border-b border-border px-4 py-4">
+          <section aria-labelledby="home-attention-title" className={cn("min-w-0 self-start overflow-hidden rounded-2xl border border-border bg-card shadow-2xs", approvals.length > 0 && "order-first @4xl:order-none")}>
+            <div className="flex items-center gap-2 border-b border-border bg-surface2 px-4 py-4">
               <CircleAlert className={cn('size-4', approvals.length ? 'text-status-warning' : 'text-muted-foreground')} aria-hidden="true" />
               <h2 id="home-attention-title" className="flex-1 text-sm font-semibold">Needs your attention</h2>
               <span className="text-xs tabular-nums text-muted-foreground">{approvals.length}</span>

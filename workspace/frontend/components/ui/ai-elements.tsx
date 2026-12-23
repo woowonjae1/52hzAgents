@@ -44,7 +44,7 @@ export function PromptInputGroup({ className, ...props }: ComponentProps<'div'>)
       data-slot="input-group"
       role="group"
       className={cn(
-        'relative flex w-full min-w-0 flex-col rounded-xl border border-input bg-card transition-[border-color,box-shadow]',
+        'relative flex w-full min-w-0 flex-col overflow-hidden rounded-2xl border border-input bg-card shadow-(--elevation-2) transition-[border-color,box-shadow]',
         'has-[[data-slot=input-group-control]:focus-visible]:border-ring/50 has-[[data-slot=input-group-control]:focus-visible]:ring-2 has-[[data-slot=input-group-control]:focus-visible]:ring-ring/10',
         className,
       )}
@@ -58,7 +58,7 @@ export function PromptInputTextarea({ className, ...props }: ComponentProps<'tex
     <textarea
       data-slot="input-group-control"
       className={cn(
-        'scrollbar-hide block min-h-14 w-full resize-none overflow-y-auto bg-transparent px-3.5 py-3 text-sm leading-relaxed text-foreground outline-hidden placeholder:text-muted-foreground disabled:opacity-60',
+        'scrollbar-hide block min-h-14 w-full resize-none overflow-y-auto bg-transparent px-4 py-3.5 text-sm leading-relaxed text-foreground outline-hidden placeholder:text-muted-foreground disabled:opacity-60',
         className,
       )}
       {...props}
@@ -67,11 +67,11 @@ export function PromptInputTextarea({ className, ...props }: ComponentProps<'tex
 }
 
 export function PromptInputAddon({ className, ...props }: ComponentProps<'div'>) {
-  return <div data-slot="input-group-addon" data-align="block-end" className={cn('flex w-full min-w-0 items-center justify-between gap-2 border-t border-border/70 px-2.5 py-1.5', className)} {...props} />;
+  return <div data-slot="input-group-addon" data-align="block-end" className={cn('flex w-full min-w-0 items-center justify-between gap-2 border-t border-border/65 bg-surface2 px-3 py-1.5', className)} {...props} />;
 }
 
 export function ApprovalItem({ className, ...props }: ComponentProps<'div'>) {
-  return <div data-slot="item" data-variant="outline" data-size="sm" className={cn('w-full min-w-0 overflow-hidden rounded-lg border border-border bg-background text-sm', className)} {...props} />;
+  return <div data-slot="item" data-variant="outline" data-size="sm" className={cn('w-full min-w-0 overflow-hidden rounded-xl border border-border bg-card text-sm shadow-2xs', className)} {...props} />;
 }
 
 export function ApprovalItemHeader({ className, ...props }: ComponentProps<'div'>) {

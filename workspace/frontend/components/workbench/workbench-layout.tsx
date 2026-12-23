@@ -18,7 +18,13 @@ import { Hint } from '@/components/ui/hint';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
-import { X, FileDiff, Terminal, ListTree } from 'lucide-react';
+import { ArrowLeft, X, FileDiff, Terminal, ListTree } from 'lucide-react';
+
+const inspectorTabs = [
+  { value: 'activity', label: 'Execution', Icon: ListTree },
+  { value: 'diff', label: 'Diff', Icon: FileDiff },
+  { value: 'terminal', label: 'Terminal', Icon: Terminal },
+] as const;
 
 interface WorkbenchLayoutProps {
   desktopContainerRef: React.RefObject<HTMLDivElement | null>;
@@ -61,6 +67,21 @@ export function WorkbenchLayout({
   const shouldShowSidebar = !isDetailExpanded && !isSettings;
   const projectView = viewMode === 'threads' && Boolean(activeProjectDir) && !isDetailExpanded;
   const openInspector = isStudioOpen && (!projectView || projectDetailOpen);
+  const taskPane = React.useRef<HTMLDivElement>(null);
+  const inspector = React.useRef<HTMLElement>(null);
+
+  React.useEffect(() => {
+    if (projectView && openInspector && taskPane.current && getComputedStyle(taskPane.current).visibility === 'hidden') {
+      inspector.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
+    }
+  }, [projectView, openInspector]);
+
+  const closeInspector = () => {
+    handleCloseStudio();
+    requestAnimationFrame(() => {
+      taskPane.current?.querySelector<HTMLButtonElement>('[data-inspector-toggle]')?.focus();
+    });
+  };
   const closeTask = () => {
     setActiveRightTab(null);
     setProjectDetailOpen(false);
@@ -75,16 +96,16 @@ export function WorkbenchLayout({
     <ReviewProvider workspaceId={currentSessionId}>
       <div
         ref={desktopContainerRef}
-        className="app-root-container workbench-root flex h-screen h-dvh w-full bg-surface0 overflow-hidden select-none [&_.container-fluid]:px-5"
+        className="app-root-container workbench-root flex h-screen h-dvh w-full bg-surface-workspace overflow-hidden select-none [&_.container-fluid]:px-5"
       >
         {shouldShowSidebar && <Sidebar />}
 
         {/* Center & Right Area */}
         <div
-          className="flex flex-col flex-grow min-w-0 w-full relative h-full overflow-hidden"
+          className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden"
           data-studio-open={openInspector ? 'true' : 'false'}
         >
-          <div className="flex grow min-h-0 h-full overflow-hidden relative">
+          <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
             {shouldShowSidebar && (
               <div
                 data-sidebar-sized
@@ -96,6 +117,7 @@ export function WorkbenchLayout({
               />
             )}
 
+            <div className="workbench-canvas relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
             {projectView && activeProjectDir && (
               <div className="min-w-0 flex-1">
                 <ProjectBoard key={activeProjectDir} directory={activeProjectDir} />
@@ -105,12 +127,15 @@ export function WorkbenchLayout({
             <div className={cn(
               'relative flex h-full min-w-0 overflow-hidden',
               projectView
-                ? 'absolute inset-y-0 right-0 z-10 w-full max-w-[36rem] shrink-0 border-l border-border bg-background shadow-(--elevation-4) lg:relative lg:w-[45%] lg:min-w-[25rem] lg:shadow-none'
+                ? 'absolute inset-y-0 right-0 z-10 w-full max-w-[36rem] shrink-0 border-l border-border bg-background shadow-(--elevation-4) lg:relative lg:w-[54%] lg:min-w-[25rem] lg:shadow-none'
                 : 'flex-1',
+              projectView && openInspector && 'min-[1440px]:w-[min(calc(100%-17rem),68rem)] min-[1440px]:max-w-none',
               projectView && !projectDetailOpen && 'hidden',
             )}>
-            <div className="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-background"
-              inert={projectView && openInspector || undefined}>
+            <div ref={taskPane} className={cn(
+              'relative flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-background',
+              projectView && openInspector && 'invisible min-[1440px]:visible',
+            )}>
               <div className={cn('h-full w-full', (viewMode !== 'threads' || isHome) && 'hidden')}>
                 <main className="h-full">
                   <ChatView activityTarget={activityTarget} onCloseTask={projectView ? closeTask : undefined} />
@@ -125,12 +150,13 @@ export function WorkbenchLayout({
 
             {/* Keep the execution list mounted while reviewing a diff, including its filter and scroll position. */}
             <aside
+              ref={inspector}
               aria-label="Studio Panel"
               style={{ "--inspector-width": studioWidth + "px" } as React.CSSProperties}
               hidden={!openInspector}
               className={cn(
-                'absolute inset-y-0 right-0 z-20 flex h-full shrink-0 flex-col border-l border-border bg-surface2 shadow-(--elevation-4) select-text w-[min(var(--inspector-width),calc(100%-24px))] lg:relative lg:w-[min(var(--inspector-width),calc(100%-420px))] lg:shadow-none',
-                projectView && 'absolute inset-0 z-20 w-full border-l-0 lg:absolute lg:w-full',
+                'absolute inset-y-0 right-0 z-20 flex h-full shrink-0 flex-col border-l border-border bg-card shadow-(--elevation-4) select-text w-[min(var(--inspector-width),calc(100%-24px))] lg:relative lg:w-[min(var(--inspector-width),calc(100%-420px))] lg:shadow-none',
+                projectView && 'absolute inset-0 w-full border-l-0 lg:absolute lg:w-full min-[1440px]:relative min-[1440px]:w-[clamp(20rem,var(--inspector-width),45%)] min-[1440px]:border-l',
                 !openInspector && 'hidden',
                 isStudioResizing ? 'select-none transition-none' : 'transition-[width] duration-75'
               )}
@@ -152,22 +178,22 @@ export function WorkbenchLayout({
                 }}
                 className="flex min-h-0 flex-1 flex-col"
               >
-                <div className="@container grid h-11 shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-1.5 border-b border-border bg-background px-2 select-none">
-                  <TabsList aria-label="Session inspector views" className="grid h-8 min-w-0 grid-cols-3 gap-0.5 overflow-hidden rounded-md bg-muted/75 p-0.5">
-                    <TabsTrigger value="activity" className="h-full min-w-0 justify-center rounded-sm px-1 after:hidden data-[state=active]:bg-background">
-                      <ListTree aria-hidden className="hidden size-3.5 @min-[21rem]:block" /><span className="truncate">Execution</span>
-                    </TabsTrigger>
-                    <TabsTrigger value="diff" className="h-full min-w-0 justify-center rounded-sm px-1 after:hidden data-[state=active]:bg-background">
-                      <FileDiff aria-hidden className="hidden size-3.5 @min-[21rem]:block" /><span className="truncate">Diff</span>
-                    </TabsTrigger>
-                    <TabsTrigger value="terminal" className="h-full min-w-0 justify-center rounded-sm px-1 after:hidden data-[state=active]:bg-background">
-                      <Terminal aria-hidden className="hidden size-3.5 @min-[21rem]:block" /><span className="truncate">Terminal</span>
-                    </TabsTrigger>
+                <div className="@container app-header justify-between gap-2 bg-card px-2 select-none">
+                  <TabsList aria-label="Session inspector views" className="grid h-9 flex-1 grid-cols-[1.2fr_0.8fr_1fr] gap-0.5 overflow-hidden rounded-lg bg-muted p-0.5">
+                    {inspectorTabs.map(({ value, label, Icon }) => (
+                      <TabsTrigger key={value} value={value} aria-label={label} title={label}
+                        className="h-full min-w-0 justify-center gap-1.5 rounded-md px-1 after:hidden data-[state=active]:bg-card data-[state=active]:text-primary data-[state=active]:shadow-2xs">
+                        <Icon aria-hidden className="size-3.5 shrink-0" />
+                        <span className="sr-only @min-[16rem]:not-sr-only">{label}</span>
+                      </TabsTrigger>
+                    ))}
                   </TabsList>
                   <div className="flex shrink-0 items-center">
-                    <Hint label={projectView ? "Back to task (Esc)" : "Close inspector (Esc)"}>
-                      <Button type="button" variant="ghost" mode="icon" size="sm" className="size-7" aria-label={projectView ? "Back to task" : "Close inspector"} onClick={handleCloseStudio}>
-                        <X className="size-3.5" />
+                    <Hint label="Close inspector">
+                      <Button type="button" variant="ghost" mode="icon" size="sm" className="size-8" aria-label="Close inspector" onClick={closeInspector}>
+                        {projectView ? (
+                          <><ArrowLeft aria-hidden className="size-4 min-[1440px]:hidden" /><X aria-hidden className="hidden size-4 min-[1440px]:block" /></>
+                        ) : <X aria-hidden className="size-4" />}
                       </Button>
                     </Hint>
                   </div>
@@ -189,6 +215,7 @@ export function WorkbenchLayout({
                 <TabsContent value="terminal" className="flex-1 overflow-hidden"><TerminalPanel /></TabsContent>
               </Tabs>
             </aside>
+            </div>
             </div>
           </div>
         </div>

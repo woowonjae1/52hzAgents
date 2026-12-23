@@ -70,20 +70,20 @@ export const UserChatMessage = memo(function UserChatMessage({
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>
-        <Message
+        <Message align="end"
           className={cn(
             'group/usermsg relative select-text selectable',
             hideHeader ? 'py-1' : 'py-2.5',
           )}
         >
-          <MessageContent className="gap-1">
+          <MessageContent className="max-w-[92%] gap-1">
             {!hideHeader && (
-              <MessageHeader className="justify-between gap-3 px-0.5">
+              <MessageHeader className="justify-end gap-3 px-1">
                 <span className="min-w-0 truncate font-semibold text-foreground">{isCurrentUser ? 'You' : message.senderName}</span>
                 {timestamp && <time className="shrink-0 tabular-nums">{timestamp}</time>}
               </MessageHeader>
             )}
-            <MessageBubble className="w-full rounded-md border-l-2 border-selection-border bg-surface2 px-3.5 py-2.5">
+            <MessageBubble className="rounded-xl rounded-tr-sm border border-selection-border/50 bg-selection px-4 py-3">
               <div className="reading-prose font-normal">
                 {split ? (
                   <div className="space-y-2" aria-label="Assigned tasks" role="group">

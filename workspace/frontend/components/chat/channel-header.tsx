@@ -137,10 +137,10 @@ export function ChannelHeader({
   return (
     <header aria-label="Session toolbar" className="@container app-header h-auto min-h-[var(--header-height)] px-2.5 sm:px-3">
       <div className={cn(
-        'grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 py-1.5',
+        'grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 py-2',
         !onCloseTask && '@min-[40rem]:grid-cols-[minmax(0,1fr)_auto_auto]',
       )}>
-        <div className="flex min-w-0 items-center gap-1.5">
+        <div className={cn("flex min-w-0 items-center gap-1.5", onCloseTask && "col-span-2")}>
           {!onCloseTask && <SidebarExpandButton />}
           {!isDM && currentSessionWorkingDir && !onCloseTask && (
             <div className="hidden min-w-0 shrink-0 items-center gap-0.5 @min-[55rem]:flex">
@@ -182,7 +182,7 @@ export function ChannelHeader({
               className="h-7 w-full min-w-0 rounded-md border border-input bg-background px-1.5 text-sm font-medium outline-hidden focus-visible:ring-2 focus-visible:ring-ring/30"
             />
           ) : (
-            <h2 className="min-w-0 flex-1 text-sm font-semibold leading-tight tracking-tight">
+            <h2 className="min-w-0 flex-1 text-[15px] font-semibold leading-tight tracking-tight">
               <button ref={titleButtonRef} type="button" onClick={startEditingTitle} title={title}
                 className={cn(
                   'block min-w-0 max-w-full rounded-md px-1 py-1 text-left hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
@@ -194,8 +194,8 @@ export function ChannelHeader({
           )}
         </div>
 
-        <div className={cn('col-start-2 row-start-1 flex shrink-0 items-center gap-0.5',
-          !onCloseTask && '@min-[40rem]:col-start-3')}>
+        <div className={cn('col-start-2 flex shrink-0 items-center gap-0.5 self-start',
+          onCloseTask ? 'row-start-2' : 'row-start-1 @min-[40rem]:col-start-3')}>
           <Hint label="Search and filter conversation">
             <button type="button" aria-label="Search and filter conversation" aria-pressed={filterOpen || filterActive}
               onClick={onToggleFilter} className={cn(headerIconButtonClass, (filterOpen || filterActive) && 'bg-muted text-foreground')}>
@@ -203,7 +203,7 @@ export function ChannelHeader({
             </button>
           </Hint>
           <Hint label={isStudioOpen ? 'Close session inspector' : 'Open session inspector'}>
-            <button type="button" aria-label={isStudioOpen ? 'Close session inspector' : 'Open session inspector'} aria-expanded={isStudioOpen}
+            <button type="button" aria-label={isStudioOpen ? 'Close session inspector' : 'Open session inspector'} aria-expanded={isStudioOpen} data-inspector-toggle
               onClick={onToggleStudio} className={cn(headerIconButtonClass, 'relative', isStudioOpen && 'bg-muted text-foreground')}>
               <PanelRight className="size-4" />
               {executionActive && <span aria-hidden className="absolute right-0.5 top-0.5 size-1 rounded-full bg-primary" />}
@@ -230,7 +230,7 @@ export function ChannelHeader({
                   <FolderGit2 /> <span>Open project settings</span>
                 </DropdownMenuItem>
               )}
-              <DropdownMenuSeparator />
+              {(!isDM || currentSessionWorkingDir) && <DropdownMenuSeparator />}
               {!isDM && currentSession && !isDraftSessionId(currentSessionId) && (
                 <DropdownMenuItem onSelect={onResumeSession}><GitFork /> Continue in new session</DropdownMenuItem>
               )}
@@ -251,8 +251,8 @@ export function ChannelHeader({
 
         {(currentSession || gitStatus || attentionCount > 0 || workingHere.length > 0 || isDM) && (
           <div aria-label="Session status" className={cn(
-            'col-span-2 row-start-2 flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5',
-            !onCloseTask && '@min-[40rem]:col-span-1 @min-[40rem]:col-start-2 @min-[40rem]:row-start-1',
+            'row-start-2 flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5',
+            onCloseTask ? 'col-start-1' : 'col-span-2 @min-[40rem]:col-span-1 @min-[40rem]:col-start-2 @min-[40rem]:row-start-1',
           )}>
             {isDM && <span className="px-1 text-xs text-muted-foreground">Read only</span>}
             {!isDM && currentSession && (
@@ -269,7 +269,7 @@ export function ChannelHeader({
             {attentionCount > 0 ? (
               <button type="button" aria-label={attentionCount + ' awaiting review'} onClick={onOpenActivity}
                 className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-xs font-medium text-status-warning hover:bg-status-muted-warning focus-visible:ring-2 focus-visible:ring-ring">
-                <CircleAlert aria-hidden className="size-3.5" /> {attentionCount}
+                <CircleAlert aria-hidden className="size-3.5" /> {attentionCount} <span className="hidden @min-[27rem]:inline">to review</span>
               </button>
             ) : workingHere.length > 0 && (
               <button type="button" onClick={onOpenActivity} title={workingHere.join(', ')}

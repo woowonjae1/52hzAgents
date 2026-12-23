@@ -38,6 +38,9 @@ test('Agent Team navigation and project selection reuse active sessions', async 
             orchestration_mode: 'dynamic',
             status: 'active',
           },
+          { id: 'keyword-only', channel: 'keyword-only', title: 'Discuss approval wording', status: 'active' },
+          { id: 'resolved-task', channel: 'resolved-task', title: 'Already approved', status: 'active' },
+          { id: 'expired-task', channel: 'expired-task', title: 'Expired approval', status: 'active' },
           {
             id: 'archived-session',
             title: 'Archived Planning',
@@ -50,23 +53,42 @@ test('Agent Team navigation and project selection reuse active sessions', async 
     });
   });
 
+  const now = Date.now();
+  const message = (id: string, channel: string, timestamp: number, metadata: Record<string, unknown> = {}, sender = 'claude-architect') => ({
+    event_id: id,
+    target: 'channel/' + channel,
+    source: sender,
+    type: 'workspace.message',
+    timestamp,
+    payload: { sender_type: sender.startsWith('human:') ? 'human' : 'agent', sender_name: sender, message_type: 'chat', content: 'Discussion about approval and permission' },
+    metadata,
+  });
+  const request = (approval_id: string) => ({ tool_approval_request: { approval_id, tool: 'bash', args: { command: 'npm test' } } });
+  const planning = message('planning-approval', 'session-1', now - 5000, request('test-permission'));
+  const approvalResponse = message('resolved-response', 'resolved-task', now - 1000,
+    { tool_approval_response: { approval_id: 'resolved', granted: true } }, 'human:user');
+  const recent = [
+    approvalResponse,
+    message('keyword', 'keyword-only', now - 2000),
+    message('resolved-request', 'resolved-task', now - 3000, request('resolved')),
+  ];
+  let planningResponse: ReturnType<typeof message> | undefined;
+
   await page.route('**/v1/events*', async (route) => {
-    const isPlanning = new URL(route.request().url()).searchParams.get('channel') === 'session-1';
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        events: isPlanning ? [{
-          event_id: 'planning-approval',
-          target: 'channel/session-1',
-          source: 'claude-architect',
-          type: 'workspace.message',
-          timestamp: new Date().toISOString(),
-          payload: { sender_type: 'agent', sender_name: 'claude-architect', message_type: 'chat', content: 'May I run the tests?' },
-          metadata: { tool_approval_request: { approval_id: 'test-permission', tool: 'bash', args: { command: 'npm test' } } },
-        }] : [],
-      }),
-    });
+    const query = new URL(route.request().url()).searchParams;
+    const channel = query.get('channel');
+    if (route.request().method() === 'POST') {
+      const metadata = route.request().postDataJSON().metadata;
+      planningResponse = message('planning-response', 'session-1', now + 1000, metadata, 'human:user');
+      return route.fulfill({ json: { event_id: planningResponse.event_id, status: 'confirmed' } });
+    }
+    const planningEvents = planningResponse ? [planningResponse, planning] : [planning];
+    if (channel) return route.fulfill({ json: { events: channel === 'session-1' ? planningEvents : [] } });
+    // The real request sits on the second page. The text-only and resolved events sit on the first.
+    if (query.get('before') === 'resolved-request') {
+      return route.fulfill({ json: { events: [planning, message('expired', 'expired-task', now - 11 * 60_000, request('expired'))] } });
+    }
+    return route.fulfill({ json: { events: planningResponse ? [planningResponse, ...recent] : recent, has_more: true } });
   });
 
   await page.route('**/v1/conversations*', async (route) => {
@@ -133,6 +155,18 @@ test('Agent Team navigation and project selection reuse active sessions', async 
   await reconnect;
   await profile.getByRole('button', { name: 'Close (Esc)' }).click();
 
+  const actions = page.getByRole('button', { name: 'Actions for Architecture Planning', exact: true });
+  await actions.focus();
+  await actions.press('Enter');
+  await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
+  const titleEditor = page.getByRole('textbox', { name: 'Session title', exact: true });
+  await expect(titleEditor).toBeFocused();
+  await titleEditor.fill('Draft title');
+  await titleEditor.dispatchEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true });
+  await expect(titleEditor).toBeFocused();
+  await titleEditor.press('Escape');
+  await expect(actions).toBeFocused();
+
   await attention.getByRole('button', { name: /Review claude-architect.* in Architecture Planning/ }).click();
   await expect(page.getByRole('heading', { name: 'Architecture Planning' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Allow once' })).toBeVisible();
@@ -146,7 +180,7 @@ test('Agent Team navigation and project selection reuse active sessions', async 
   const board = page.getByRole('region', { name: 'Project work' });
   const task = board.getByRole('button', { name: 'Open task Architecture Planning', exact: true });
   await expect(task).toBeVisible();
-  await expect(page.getByRole('list', { name: 'Sessions in demo' }).getByRole('button', { name: 'Architecture Planning' })).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Sessions in demo' }).getByRole('button', { name: /Architecture Planning/ })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Architecture Planning' })).toBeVisible();
   await expect(page.locator('textarea[data-chat-input="true"]')).toBeVisible();
   await page.getByRole('button', { name: 'Close task detail' }).click();
@@ -158,6 +192,44 @@ test('Agent Team navigation and project selection reuse active sessions', async 
   await page.getByRole('button', { name: 'Open session inspector' }).click();
   await expect(board).toBeVisible();
   await expect(page.getByRole('region', { name: 'Session activity' })).toBeVisible();
-  await page.getByRole('button', { name: 'Back to task', exact: true }).click();
-  await expect(page.locator('textarea[data-chat-input="true"]')).toBeVisible();
+  const inspector = page.getByRole('complementary', { name: 'Studio Panel' });
+  const composer = page.locator('textarea[data-chat-input="true"]');
+  const execution = inspector.getByRole('tab', { name: 'Execution', exact: true });
+  await expect(execution).toBeFocused();
+  await expect(composer).toBeHidden();
+
+  await page.setViewportSize({ width: 1536, height: 800 });
+  await expect(composer).toBeVisible();
+  const toolbar = page.locator('header[aria-label="Session toolbar"]');
+  await expect.poll(async () => (await toolbar.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(400);
+  const conversationBounds = await composer.boundingBox();
+  const inspectorBounds = await inspector.boundingBox();
+  expect(conversationBounds!.x + conversationBounds!.width).toBeLessThanOrEqual(inspectorBounds!.x);
+
+  await inspector.getByRole('button', { name: 'Close inspector', exact: true }).click();
+  await expect(composer).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Open session inspector' })).toBeFocused();
+
+  const views = page.getByRole('navigation', { name: 'Session views' });
+  const allSessions = views.getByRole('button', { name: 'All sessions', exact: true });
+  const runningSessions = views.getByRole('button', { name: 'Running', exact: true });
+  const reviewSessions = views.getByRole('button', { name: 'Review (1)', exact: true });
+  await expect(page.getByRole('button', { name: /All projects|All Workspaces & Sessions/ })).toHaveCount(0);
+  await expect(board.getByRole('region', { name: 'Awaiting approval' }).getByRole('button', { name: 'Open task Architecture Planning' })).toBeVisible();
+  await reviewSessions.click();
+  await expect(reviewSessions).toHaveAttribute('aria-pressed', 'true');
+  await expect(board).toHaveCount(0);
+  const reviewList = page.locator('[aria-label="Sessions"]');
+  await expect(reviewList.getByRole('group', { name: 'Architecture Planning' })).toBeVisible();
+  await expect(reviewList.getByText('Discuss approval wording')).toHaveCount(0);
+  await expect(reviewList.getByText('Already approved')).toHaveCount(0);
+  await expect(reviewList.getByText('Expired approval')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Allow once' }).click();
+  await expect(views.getByRole('button', { name: 'Review', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(reviewList.getByText('No approvals waiting.')).toBeVisible();
+  await runningSessions.click();
+  await expect(runningSessions).toHaveAttribute('aria-pressed', 'true');
+  await allSessions.click();
+  await expect(allSessions).toHaveAttribute('aria-pressed', 'true');
+  await expect(reviewList.getByText('Discuss approval wording')).toBeVisible();
 });

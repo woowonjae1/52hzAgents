@@ -239,14 +239,14 @@ test.describe('Core Loop E2E Regression Suite (Connect -> Message -> Approval ->
     await page.waitForTimeout(1500);
 
     // Verify Tool Confirmation card is rendered
-    const toolTitle = page.locator('text=Run bash?').first();
+    const toolTitle = page.locator('text=Tool permission').first();
     await expect(toolTitle).toBeVisible();
 
     const approvalRequiredBadge = page.locator('text=Approval required').first();
     await expect(approvalRequiredBadge).toBeVisible();
 
     // Verify "Allow once" button is present and click it
-    const approval = page.locator('[data-slot="item"]').filter({ hasText: 'Run bash?' });
+    const approval = page.locator('[data-slot="item"]').filter({ hasText: 'Tool permission' });
     const allowBtn = approval.getByRole('button', { name: 'Allow once' });
     await expect(approval.getByRole('button', { name: 'Deny' })).toBeVisible();
     await expect(allowBtn).toBeVisible();

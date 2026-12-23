@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef, useState, type FormEvent } from 'react';
-import { ChevronRight, CircleCheck, Copy, Loader2, Search } from 'lucide-react';
+import { ChevronRight, CircleCheck, Cloud, Copy, Laptop2, Loader2, Plug, Search, Terminal } from 'lucide-react';
 import { AgentAvatar } from '@/components/agents/agent-avatar';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -27,10 +27,10 @@ import { AcpSetupFields } from './acp-setup-fields';
 import { CloudAgentConnect } from './cloud-agent-connect';
 
 type ConnectionMethod = 'local' | 'cloud' | 'terminal';
-const connectionMethods: { value: ConnectionMethod; label: string }[] = [
-  { value: 'local', label: 'Local' },
-  { value: 'cloud', label: 'Cloud API' },
-  { value: 'terminal', label: 'Terminal' },
+const connectionMethods: { value: ConnectionMethod; label: string; icon: typeof Laptop2 }[] = [
+  { value: 'local', label: 'Local', icon: Laptop2 },
+  { value: 'cloud', label: 'Cloud API', icon: Cloud },
+  { value: 'terminal', label: 'Terminal', icon: Terminal },
 ];
 
 export function ConnectAgentDialog() {
@@ -56,9 +56,9 @@ export function ConnectAgentDialog() {
 
   return (
     <Dialog open={agentConnectOpen} onOpenChange={setAgentConnectOpen}>
-      <DialogContent className="max-h-[85dvh] max-w-lg gap-4 overflow-y-auto rounded-xl p-5">
-        <DialogHeader className="mb-1">
-          <DialogTitle>Connect an agent</DialogTitle>
+      <DialogContent className="max-h-[85dvh] max-w-2xl gap-0 overflow-y-auto p-0">
+        <DialogHeader className="mb-0 border-b border-border bg-surface2 px-5 py-4 pr-12">
+          <DialogTitle className="flex items-center gap-3"><span className="grid size-9 shrink-0 place-items-center rounded-lg bg-selection text-primary"><Plug aria-hidden className="size-4" /></span>Connect an agent</DialogTitle>
           <DialogDescription className="sr-only">Choose how the agent will connect to this workspace.</DialogDescription>
         </DialogHeader>
         <ConnectAgentContent starting={starting} launch={launch} />
@@ -75,12 +75,17 @@ function ConnectAgentContent({ starting, launch }: { starting: string | null; la
   const runtimes = withAcpRuntime(catalog);
 
   return (
-    <>
-      <SegmentedControl options={connectionMethods} value={method} onValueChange={setMethod} aria-label="Connection method" />
-      {method === 'local' && <LocalAgentConnect runtimes={runtimes} starting={starting} launch={launch} />}
-      {method === 'cloud' && <CloudAgentConnect />}
-      {method === 'terminal' && <TerminalAgentConnect runtimes={runtimes} />}
-    </>
+    <div className="grid min-h-0 sm:grid-cols-[9.5rem_minmax(0,1fr)]">
+      <div className="border-b border-border bg-surface2 p-3 sm:border-b-0 sm:border-r">
+        <SegmentedControl options={connectionMethods} value={method} onValueChange={setMethod} aria-label="Connection method"
+          className="h-auto w-full items-stretch border-none bg-transparent p-0 max-sm:[&>button]:flex-1 sm:flex-col sm:[&>button]:justify-start [&>button]:h-9 [&>button]:rounded-lg" />
+      </div>
+      <div className="min-w-0 p-4 sm:p-5">
+        {method === 'local' && <LocalAgentConnect runtimes={runtimes} starting={starting} launch={launch} />}
+        {method === 'cloud' && <CloudAgentConnect />}
+        {method === 'terminal' && <TerminalAgentConnect runtimes={runtimes} />}
+      </div>
+    </div>
   );
 }
 
@@ -140,13 +145,13 @@ function LocalAgentConnect({ runtimes, starting, launch }: { runtimes: AgentCata
       {matchingRuntimes.length === 0 && (
         <p role="status" className="px-1 py-3 text-[13px] text-muted-foreground">No matching runtimes.</p>
       )}
-      <ul aria-label="Local runtimes" className="max-h-[min(26rem,45dvh)] divide-y divide-border overflow-y-auto overscroll-contain">
+      <ul aria-label="Local runtimes" className="max-h-[min(26rem,45dvh)] divide-y divide-border overflow-y-auto overscroll-contain rounded-xl border border-border bg-card">
         {matchingRuntimes.map((runtime) => {
           const matching = registeredAgents(runtime.name);
           const status = statusFor(matching);
           const launching = starting === runtime.name || status === 'launching';
           return (
-            <li key={runtime.name} className="flex min-h-11 items-center gap-2.5 px-1 py-1.5">
+            <li key={runtime.name} className="flex min-h-12 items-center gap-2.5 px-3 py-1.5">
               <AgentAvatar name={runtime.name} agentType={runtime.name} size={24} />
               <span className="min-w-0 flex-1 truncate text-sm font-medium">{runtime.label}</span>
               {runtime.name === 'acp' ? (

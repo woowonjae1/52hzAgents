@@ -63,6 +63,15 @@ test('session workbench links each agent’s execution to its own diff', async (
       payload: { sender_type: 'agent', sender_name: 'opencode', message_type: 'chat', content: 'I need permission to run the validation tests.' },
       metadata: { tool_approval_request: { approval_id: 'validation-approval', tool: 'bash', args: { command: 'npm test' } } },
     },
+    {
+      event_id: 'opencode-tool-live',
+      target: `channel/${channel}`,
+      source: 'opencode',
+      type: 'workspace.message',
+      timestamp: timestamp(4.5),
+      payload: { sender_type: 'agent', sender_name: 'opencode', message_type: 'thinking', content: 'Reading edge case notes' },
+      metadata: { tool_name: 'Read', tool_call_id: 'edge-notes-read', tool_args: { file_path: 'docs/edge-cases.md' }, tool_status: 'running' },
+    },
   ];
   const questionEvent = {
     event_id: 'test-scope-question',
@@ -84,6 +93,16 @@ test('session workbench links each agent’s execution to its own diff', async (
   };
   const requestedDiffs: { turnId: string | null; path: string | null }[] = [];
   let workingTreeChanged = false;
+  const approvalResponse = {
+    event_id: 'validation-decision',
+    target: `channel/${channel}`,
+    source: 'human:user',
+    type: 'workspace.message.posted',
+    timestamp: timestamp(5),
+    payload: { sender_type: 'human', sender_name: 'You', message_type: 'chat', content: 'Approved command execution.' },
+    metadata: { tool_approval_response: { approval_id: 'validation-approval', granted: true } },
+  };
+  let approvalAnswered = false;
 
   await page.addInitScript((sessionId) => {
     localStorage.setItem('workspace_layout_v1', JSON.stringify({ viewMode: 'threads' }));
@@ -115,9 +134,14 @@ test('session workbench links each agent’s execution to its own diff', async (
         ] } });
       case '/v1/events':
         if (route.request().method() === 'POST') {
+          if (route.request().postDataJSON().metadata?.tool_approval_response) {
+            approvalAnswered = true;
+            return route.fulfill({ json: { event_id: approvalResponse.event_id, status: 'confirmed', timestamp: timestamp(5) } });
+          }
           return route.fulfill({ json: { event_id: 'test-scope-response', status: 'confirmed', timestamp: timestamp(5) } });
         }
-        return route.fulfill({ json: { events: url.searchParams.get('channel') === 'another-task' ? [questionEvent] : [...events].reverse() } });
+        return route.fulfill({ json: { events: url.searchParams.get('channel') === 'another-task' ? [questionEvent]
+          : approvalAnswered ? [approvalResponse, ...[...events].reverse()] : [...events].reverse() } });
       case '/v1/git/status':
         return route.fulfill({ json: {
           available: true,
@@ -208,6 +232,11 @@ test('session workbench links each agent’s execution to its own diff', async (
   await diffTab.click();
   await expect(page.getByRole('button', { name: 'Allow once' })).toBeVisible();
   await expect(diff).toContainText('turn-opencode output for src/validate.ts');
+  await page.getByRole('button', { name: 'Allow once' }).click();
+  await executionTab.click();
+  await expect(activity.getByRole('button', { name: 'Tool approved', exact: true })).toBeVisible();
+  await expect(activity.getByRole('button', { name: 'opencode Running', exact: true })).toContainText('edge-cases.md');
+  await expect(activity.getByRole('region', { name: 'Needs attention' })).toHaveCount(0);
 
   await page.evaluate((channelName) => {
     window.dispatchEvent(new CustomEvent('wwj:agent-turn-updated', {

@@ -8,12 +8,12 @@ import { cn } from '@/lib/utils';
 
 // Dialogs share the solid popover surface used by menus and pickers.
 const dialogContentVariants = cva(
-  'flex flex-col fixed outline-0 z-50 border border-border bg-popover p-6 shadow-(--elevation-4) duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 sm:rounded-xl',
+  'flex flex-col fixed outline-0 z-50 border border-border-chrome bg-popover p-5 shadow-(--elevation-5) duration-150 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 rounded-2xl',
   {
     variants: {
       variant: {
         default:
-          'left-[50%] top-[50%] max-w-lg translate-x-[-50%] translate-y-[-50%] w-full',
+          'left-[50%] top-[50%] w-[calc(100%-1.5rem)] max-w-lg translate-x-[-50%] translate-y-[-50%]',
         fullscreen: 'inset-5',
       },
     },
@@ -55,7 +55,7 @@ function DialogOverlay({
     <DialogPrimitive.Overlay
       data-slot="dialog-overlay"
       className={cn(
-        'fixed inset-0 z-50 bg-black/45 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 duration-200',
+        'fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 duration-200',
         className,
       )}
       {...props}
@@ -85,7 +85,7 @@ function DialogContent({
       >
         {children}
         {showCloseButton && (
-          <DialogClose className="outline-0 absolute end-4 top-4 rounded-md p-1.5 ring-offset-background ui-transition hover:opacity-100 hover:bg-surface3/80 dark:hover:bg-white/10 text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/45 disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground">
+          <DialogClose className="outline-0 absolute end-3 top-3 rounded-lg p-2 ring-offset-background ui-transition hover:opacity-100 hover:bg-surface3/80 dark:hover:bg-white/10 text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/45 disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground">
             <X className="size-4" />
             <span className="sr-only">Close</span>
           </DialogClose>
@@ -104,7 +104,7 @@ const DialogHeader = ({
   <div
     data-slot="dialog-header"
     className={cn(
-      'flex flex-col space-y-1 text-center sm:text-start mb-5',
+      'mb-4 flex flex-col gap-1 text-start',
       className,
     )}
     {...props}
@@ -133,7 +133,7 @@ function DialogTitle({
     <DialogPrimitive.Title
       data-slot="dialog-title"
       className={cn(
-        'text-[17px] sm:text-lg font-semibold leading-snug tracking-normal text-foreground',
+        'text-lg font-semibold leading-snug tracking-tight text-foreground',
         className,
       )}
       {...props}
