@@ -6,8 +6,8 @@ import { runUndoable } from '@/lib/undoable';
 import { useState, useEffect, useRef, useMemo, useCallback, memo } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { toast } from '@/lib/toast';
-import { PanelLeft, Pencil, RefreshCw, Search, Star, Archive, Trash2, MoreVertical, ArchiveRestore, Wrench, Loader2, CheckCircle2, MessageCircle, MessageSquare, Plus, Folder, FolderPlus, FolderOpen, FolderMinus, MessageSquarePlus, Command, History as HistoryIcon, CalendarClock, BookOpen, Sparkles, X, ListFilter } from 'lucide-react';
-import { browseForFolder, basename } from '@/components/chat/project-folder-picker';
+import { PanelLeft, Pencil, RefreshCw, Search, Star, Archive, Trash2, MoreVertical, ArchiveRestore, Wrench, CheckCircle2, MessageCircle, MessageSquare, Plus, Folder, FolderPlus, FolderOpen, FolderMinus, MessageSquarePlus, Command, History as HistoryIcon, CalendarClock, BookOpen, Sparkles, X, ListFilter } from 'lucide-react';
+import { ProjectFolderDialog, basename } from '@/components/chat/project-folder-picker';
 import { cn } from '@/lib/utils';
 import { useWorkspace, isUnusedSession, isReviewThreadId, type LastMessageInfo } from '@/lib/workspace-context';
 import { useLayout } from '@/components/layout/layout-context';
@@ -1160,38 +1160,10 @@ export function ThreadList() {
 
   const startChannel = (workingDir: string | null) => openNewThread({ workingDir });
 
-  // The OS folder dialog is opened by wwj on the desktop and can take a moment
-  // to appear. Without this the button looked dead and people clicked it twice.
-  const [browsingFolder, setBrowsingFolder] = useState(false);
-
-  /*
-    Re-point an existing thread. `moveSessionToFolder` already does the work —
-    optimistic update, PATCH, rollback on failure — and the backend's
-    PatchChannel has always accepted `working_dir`. The only thing missing was
-    a way to name a directory that is not already one of the groups, which
-    drag-and-drop cannot express.
-
-    The current directory seeds the dialog so "change" starts where the thread
-    already is rather than at the filesystem root.
-  */
-  const handleChangeFolder = useCallback(async (sessionId: string, current: string | null) => {
-    if (browsingFolder) return;
-    setBrowsingFolder(true);
-    try {
-      const dir = await browseForFolder(current ?? undefined);
-      if (!dir) return;
-      await moveSessionToFolder(sessionId, dir);
-      toast.success(`Thread moved to ${basename(dir)}`);
-    } catch (e) {
-      toast.error(
-        e instanceof Error
-          ? `Could not reach the local wwj daemon (${e.message}). Make sure \`wwj up\` is running.`
-          : 'Could not open the folder picker.',
-      );
-    } finally {
-      setBrowsingFolder(false);
-    }
-  }, [browsingFolder, moveSessionToFolder]);
+  const [folderPicker, setFolderPicker] = useState<{ sessionId?: string; path?: string } | null>(null);
+  const handleChangeFolder = useCallback((sessionId: string, current: string | null) => {
+    setFolderPicker({ sessionId, path: current ?? undefined });
+  }, []);
 
   const handleClearFolder = useCallback(async (sessionId: string) => {
     try {
@@ -1201,23 +1173,6 @@ export function ThreadList() {
       toast.error('Could not remove the thread from its project');
     }
   }, [moveSessionToFolder]);
-
-  const addProjectFolder = async () => {
-    if (browsingFolder) return;
-    setBrowsingFolder(true);
-    try {
-      const dir = await browseForFolder();
-      if (dir) await startChannel(dir);
-    } catch (e) {
-      toast.error(
-        e instanceof Error
-          ? `Could not reach the local wwj daemon (${e.message}). Make sure \`wwj up\` is running.`
-          : 'Could not open the folder picker.',
-      );
-    } finally {
-      setBrowsingFolder(false);
-    }
-  };
 
   // Keyboard shortcuts:
   //   1-9       → open the Nth visible thread
@@ -1347,6 +1302,21 @@ export function ThreadList() {
        the bare letters below are already spoken for. Renaming it silently
        double-binds `c`. */
     <div data-thread-list className="flex flex-col h-full">
+      {folderPicker && (
+        <ProjectFolderDialog
+          title={folderPicker.sessionId ? 'Change folder' : 'Open project'}
+          initialPath={folderPicker.path}
+          onClose={() => setFolderPicker(null)}
+          onSelect={async (path) => {
+            if (!folderPicker.sessionId) {
+              await startChannel(path);
+              return;
+            }
+            if (!await moveSessionToFolder(folderPicker.sessionId, path)) throw new Error('Could not move this thread.');
+            toast.success(`Thread moved to ${basename(path)}`);
+          }}
+        />
+      )}
 
       {/* Projects Section Header & Actions (Figure 2 Style) */}
       <div className="flex items-center justify-between px-3 pt-2.5 pb-1.5 shrink-0 select-none">
@@ -1378,15 +1348,14 @@ export function ThreadList() {
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button
-                disabled={browsingFolder}
                 title="New Project or Chat"
                 className="size-6 flex items-center justify-center rounded-md hover:bg-surface2 text-foreground-extra-muted hover:text-foreground transition-colors disabled:opacity-50"
               >
-                {browsingFolder ? <Loader2 className="size-3.5 animate-spin" /> : <FolderPlus className="size-3.5" />}
+                <FolderPlus className="size-3.5" />
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-48 p-1">
-              <DropdownMenuItem onClick={addProjectFolder} className="gap-2.5 py-2 px-2.5 text-xs rounded-lg cursor-pointer">
+              <DropdownMenuItem onClick={() => setFolderPicker({})} className="gap-2.5 py-2 px-2.5 text-xs rounded-lg cursor-pointer">
                 <FolderPlus className="size-4 text-foreground-muted shrink-0" />
                 <div className="flex flex-col">
                   <span className="font-semibold text-foreground">New Project</span>

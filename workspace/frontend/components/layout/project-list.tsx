@@ -5,9 +5,7 @@ import { ChevronDown, Circle, CircleAlert, Folder, FolderOpen, Plus } from 'luci
 import { usePendingApprovals } from '@/components/chat/pending-approvals';
 import { useWorkspace } from '@/lib/workspace-context';
 import { useLayout } from './layout-context';
-import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
-import { Button } from '@/components/ui/button';
-import { basename, ProjectFolderPicker, recentWorkingDirs, rememberWorkingDir } from '@/components/chat/project-folder-picker';
+import { basename, ProjectFolderDialog, recentWorkingDirs, rememberWorkingDir } from '@/components/chat/project-folder-picker';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { getSmartSessionTitle } from '@/components/threads/thread-list';
@@ -17,7 +15,6 @@ export function ProjectList() {
   const { setViewMode, setProjectDetailOpen, setActiveRightTab, projectDetailOpen } = useLayout();
   const { pendingSessionIds } = usePendingApprovals();
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [directory, setDirectory] = useState('');
   const [recent, setRecent] = useState<string[]>([]);
   useEffect(() => setRecent(recentWorkingDirs()), [activeProjectDir]);
   const paths = new Set(sessions.flatMap((s) => s.workingDir ? [s.workingDir] : []));
@@ -25,16 +22,17 @@ export function ProjectList() {
   for (const path of recent) paths.add(path);
 
   async function selectProject(path: string) {
+    await openProject(path);
+    rememberWorkingDir(path);
+    setRecent(recentWorkingDirs());
+    setActiveRightTab(null);
+    setProjectDetailOpen(true);
+    setViewMode('threads');
+  }
+
+  async function selectExistingProject(path: string) {
     try {
-      const selected = path.trim();
-      if (!selected) return;
-      await openProject(selected);
-      setPickerOpen(false);
-      rememberWorkingDir(selected);
-      setRecent(recentWorkingDirs());
-      setActiveRightTab(null);
-      setProjectDetailOpen(true);
-      setViewMode('threads');
+      await selectProject(path);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not open project');
     }
@@ -60,7 +58,7 @@ export function ProjectList() {
             return (
               <div key={path}>
                 <button type="button" title={path} aria-label={'Project ' + basename(path)}
-                  aria-pressed={selected} onClick={() => void selectProject(path)}
+                  aria-pressed={selected} onClick={() => void selectExistingProject(path)}
                   className={cn(row, selected && 'bg-selection font-medium text-selection-foreground hover:bg-selection hover:text-selection-foreground')}>
                   <Folder aria-hidden className="size-4 shrink-0" />
                   <span className="min-w-0 flex-1 truncate">{basename(path)}</span>
@@ -99,17 +97,7 @@ export function ProjectList() {
           })
         )}
       </div>
-      <Dialog open={pickerOpen} onOpenChange={setPickerOpen}>
-        <DialogContent>
-          <DialogTitle>Open project</DialogTitle>
-          <DialogDescription>Choose a working directory on the machine running the agents.</DialogDescription>
-          <ProjectFolderPicker value={directory} onChange={setDirectory} />
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setPickerOpen(false)}>Cancel</Button>
-            <Button disabled={!directory.trim()} onClick={() => void selectProject(directory)}>Open project</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {pickerOpen && <ProjectFolderDialog onSelect={selectProject} onClose={() => setPickerOpen(false)} />}
     </section>
   );
 }

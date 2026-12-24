@@ -816,6 +816,28 @@ html {
   -webkit-user-select: none;
 }
 
+.app-header.inspector-titlebar {
+  padding-inline: 0.75rem 0.25rem;
+  border-bottom: 0;
+}
+
+.app-header.session-toolbar,
+.app-header.project-toolbar {
+  padding-inline-start: 0.75rem;
+}
+
+.app-header.session-toolbar {
+  height: auto;
+}
+
+:root:not([data-desktop]) .workbench-canvas .app-header.session-toolbar {
+  padding-inline-end: 0.5rem !important;
+}
+
+:root:not([data-desktop]) .workbench-canvas .app-header.project-toolbar {
+  padding-inline-end: 0.75rem !important;
+}
+
 [data-app-sidebar] .app-header {
   background: var(--surface-sidebar);
   border-color: transparent;

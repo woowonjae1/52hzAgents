@@ -47,7 +47,7 @@ import { threadAgentMode } from '@/lib/agent-profiles';
 import { useAgentTurns } from '@/lib/use-agent-turns';
 import { indexTurnDiffs, type ExecutionFocus } from './execution-navigation';
 import { deduplicateAndSortMessages, eventToMessage, stripAddressPrefix } from '@/lib/types';
-import type { WorkspaceMessage } from '@/lib/types';
+import type { WorkspaceMessage, WorkspaceMessageMetadata } from '@/lib/types';
 import { conversationFilename, downloadTextFile, messagesToMarkdown } from '@/lib/export-markdown';
 import { toast } from '@/lib/toast';
 
@@ -132,6 +132,7 @@ export function ChatView({ activityTarget, onCloseTask }: { activityTarget?: HTM
   // Per-thread message drafts stored without triggering full ChatView re-renders
   const draftKey = currentSessionId ? JSON.stringify([workspaceId, currentSessionId]) : null;
   const draftsRef = useRef<Record<string, string>>({});
+  const handoffDrafts = useRef<Record<string, { source: NonNullable<WorkspaceMessageMetadata['handoff_source']>; quote: string }>>({});
   const [injectedDraft, setInjectedDraft] = useState<string | undefined>(undefined);
 
   // Save/restore draft when switching threads + cache messages
@@ -619,9 +620,11 @@ export function ChatView({ activityTarget, onCloseTask }: { activityTarget?: HTM
       content: string,
       mentions: string[] = [],
       files: PendingFile[] = [],
-      assignments?: AssignmentPlan
+      assignments?: AssignmentPlan,
+      retrySource?: WorkspaceMessage,
     ) => {
       if (!currentUser.id || !currentUser.name.trim()) return;
+      setInjectedDraft(undefined);
 
       let sessionId: string;
       if (!currentSessionId) {
@@ -641,6 +644,10 @@ export function ChatView({ activityTarget, onCloseTask }: { activityTarget?: HTM
       // (with the agents, leader, mode and folder picked on the draft) and
       // send into that. Everything below uses the real id.
       const draftId = isDraftSessionId(sessionId) ? sessionId : null;
+      const retryOf = retrySource?.messageId;
+      const handoff = draftKey ? handoffDrafts.current[draftKey] : undefined;
+      const handoffSource = !assignments && !retryOf && handoff && mentions[0] === handoff.source.recipient && content.includes(handoff.quote)
+        ? handoff.source : undefined;
 
       // Create optimistic messages for instant feedback
       const timestamp = Date.now();
@@ -657,7 +664,7 @@ export function ChatView({ activityTarget, onCloseTask }: { activityTarget?: HTM
         mentions: [],
         targetAgents: null,
         createdAt: new Date().toISOString(),
-        metadata: { assignments },
+        metadata: { assignments, assignment_retry_of: retryOf, handoff_source: handoffSource },
         clientMessageId,
         deliveryStatus: 'sending',
       };
@@ -715,7 +722,13 @@ export function ChatView({ activityTarget, onCloseTask }: { activityTarget?: HTM
 
       try {
         // Upload files first, then send message with attachment metadata
-        let attachments: { fileId: string; filename: string; contentType: string; url: string }[] | undefined;
+        let attachments = retrySource?.metadata.attachments?.flatMap((attachment) => {
+          const fileId = attachment.fileId ?? attachment.file_id;
+          const { filename } = attachment;
+          const contentType = attachment.contentType ?? attachment.content_type;
+          return typeof fileId === 'string' && fileId && typeof filename === 'string' && typeof contentType === 'string'
+            ? [{ fileId, filename, contentType, url: workspaceApi.getFileUrl(fileId) }] : [];
+        });
         if (files.length > 0) {
           const uploaded = await Promise.all(
             files.map((pf) => workspaceApi.uploadFile(pf.file, sessionId))
@@ -755,6 +768,8 @@ export function ChatView({ activityTarget, onCloseTask }: { activityTarget?: HTM
         if (assignments) {
           msgMetadata.assignments = assignments;
         }
+        if (retryOf) msgMetadata.assignment_retry_of = retryOf;
+        if (handoffSource) msgMetadata.handoff_source = handoffSource;
         // The thread's Fix/Review profile rides on every message: the adapter
         // runs this turn in that mode, whatever the agent does in other threads.
         msgMetadata.agent_mode = threadAgentMode(sessionId);
@@ -772,6 +787,7 @@ export function ChatView({ activityTarget, onCloseTask }: { activityTarget?: HTM
         if (confirmation.status !== 'confirmed' || !confirmation.event_id) {
           throw new Error('Message was not confirmed by the workspace');
         }
+        if (handoffSource && draftKey && handoffDrafts.current[draftKey] === handoff) delete handoffDrafts.current[draftKey];
         setOptimisticMessages((prev) => prev.map((message) =>
           message.messageId === userOptimisticMsg.messageId
             ? { ...message, deliveryStatus: 'confirmed' }
@@ -795,8 +811,20 @@ export function ChatView({ activityTarget, onCloseTask }: { activityTarget?: HTM
         setSessionActive(sessionId, false);
       }
     },
-    [currentSessionId, currentSessionWorkingDir, createSession, setCurrentSessionId, materializeDraft, currentUser.id, currentUser.name, forceRefresh, agents, currentSession?.master, setSessionActive, updateLastMessage, recordUserMessageSent]
+    [currentSessionId, currentSessionWorkingDir, createSession, setCurrentSessionId, materializeDraft, currentUser.id, currentUser.name, forceRefresh, agents, currentSession?.master, setSessionActive, updateLastMessage, recordUserMessageSent, draftKey]
   );
+
+  const retryAssignment = useCallback(async (source: WorkspaceMessage, agent: string) => {
+    const plan = source.metadata.assignments;
+    const item = isAssignmentPlan(plan) ? plan.items.find((assignment) => assignment.agent === agent) : undefined;
+    if (!item || !plan) return;
+    if (!agents.some((candidate) => candidate.agentName === agent && candidate.status === 'online')) {
+      toast.error(`@${agent} is unavailable`);
+      return;
+    }
+    const prompt = `@${agent} ${[plan.context, item.instruction].filter(Boolean).join('\n\n')}`;
+    await handleSend(prompt, [agent], [], undefined, source);
+  }, [agents, handleSend]);
 
   const handleRegenerateMessage = useCallback(async (msg: WorkspaceMessage) => {
     if (!currentSessionId) return;
@@ -840,6 +868,12 @@ export function ChatView({ activityTarget, onCloseTask }: { activityTarget?: HTM
 
   const handleQuoteReply = useCallback((msg: WorkspaceMessage, recipient?: string) => {
     const curDraft = (draftKey && draftsRef.current[draftKey]) || '';
+    const previousHandoff = draftKey ? handoffDrafts.current[draftKey] : undefined;
+    if (recipient && previousHandoff?.source.message_id === msg.messageId &&
+      previousHandoff.source.recipient === recipient && curDraft.includes(previousHandoff.quote)) {
+      setFocusKey((key) => key + 1);
+      return;
+    }
     const text = msg.senderType === 'agent' ? extractThinking(msg.content).answer : msg.content;
     const lines = text.trim().split('\n');
     const quote = (recipient ? lines : lines.slice(0, 4)).map((line) => `> ${line}`).join('\n');
@@ -849,6 +883,12 @@ export function ChatView({ activityTarget, onCloseTask }: { activityTarget?: HTM
     const next = recipient
       ? `@${recipient} \n\nFrom ${msg.senderName}\n${quote}\n\n${curDraft}`
       : [curDraft, snippet, prefix].filter(Boolean).join('\n\n');
+    if (recipient && draftKey) {
+      handoffDrafts.current[draftKey] = {
+        source: { message_id: msg.messageId, agent: msg.senderName, recipient },
+        quote,
+      };
+    }
     saveDraft(next);
     setInjectedDraft(next);
     setFocusKey((k) => k + 1);
@@ -930,6 +970,7 @@ export function ChatView({ activityTarget, onCloseTask }: { activityTarget?: HTM
       onOpenDiff={openTurnDiff}
       onReveal={revealActivity}
       onOpenAgents={openAgentRecovery}
+      onRetryAssignment={retryAssignment}
     />
   );
 

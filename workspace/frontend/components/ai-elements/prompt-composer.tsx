@@ -1,6 +1,6 @@
 'use client';
 
-import { parseAssignments, type AssignmentPlan } from '@/lib/assignments';
+import { parseAssignments, validateAssignments, type AssignmentPlan } from '@/lib/assignments';
 
 import { Hint } from '@/components/ui/hint';
 import * as React from 'react';
@@ -183,7 +183,9 @@ export function PromptComposer({
   onStop,
   headerBar,
 }: PromptComposerProps) {
-  const [assigning, setAssigning] = React.useState(false);
+  const [dispatchMode, setDispatchMode] = React.useState<'split' | 'single' | null>(null);
+  const assigning = dispatchMode === 'split';
+  const [assignmentEdits, setAssignmentEdits] = React.useState<{ draft: string; values: Record<number, string> }>();
   const [message, setMessage] = React.useState(draft ?? '');
   const [showMentions, setShowMentions] = React.useState(false);
 
@@ -578,10 +580,18 @@ export function PromptComposer({
     setShowMentions(false);
   };
 
-  React.useEffect(() => setAssigning(false), [sessionKey]);
-  const { plan, error: assignmentError } = React.useMemo(
-    () => parseAssignments(message, agents), [message, agents]
-  );
+  React.useEffect(() => {
+    setDispatchMode(null);
+    setAssignmentEdits(undefined);
+  }, [sessionKey]);
+  const plan = React.useMemo(() => {
+    const parsed = parseAssignments(message, agents);
+    if (assignmentEdits?.draft !== message) return parsed;
+    return { ...parsed, items: parsed.items.map((item, index) => ({
+      ...item, instruction: (assignmentEdits.values[index] ?? item.instruction).trim(),
+    })) };
+  }, [message, agents, assignmentEdits]);
+  const assignmentError = validateAssignments(plan, agents);
   const multiple = plan.items.length > 1;
 
   const review = useReviewOptional();
@@ -613,6 +623,10 @@ export function PromptComposer({
       return;
     }
 
+    if (multiple && dispatchMode === null) {
+      setDispatchMode('split');
+      return;
+    }
     if (assigning && assignmentError) {
       toast.info(assignmentError);
       return;
@@ -624,15 +638,19 @@ export function PromptComposer({
     } : undefined;
     const mentions = assignments?.items.map((item) => item.agent) ??
       extractMentionSegments(message, agents).map((segment) => segment.agent);
-    onSend(trimmed, mentions, pendingFiles, assignments);
-    setAssigning(false);
+    const sentText = assignments
+      ? [assignments.context, ...assignments.items.map(({ agent, instruction }) => `@${agent} ${instruction}`)].filter(Boolean).join('\n\n')
+      : trimmed;
+    onSend(sentText, mentions, pendingFiles, assignments);
+    setDispatchMode(null);
+    setAssignmentEdits(undefined);
 
     if (!isSlashCommand && reviewCommentCount > 0) {
       review?.clearComments();
     }
 
-    if (trimmed) {
-      const updatedHistory = [trimmed, ...historyRef.current.filter((h) => h !== trimmed)].slice(0, 50);
+    if (sentText) {
+      const updatedHistory = [sentText, ...historyRef.current.filter((h) => h !== sentText)].slice(0, 50);
       historyRef.current = updatedHistory;
       if (sessionKey) {
         try {
@@ -873,21 +891,33 @@ export function PromptComposer({
             <div className="flex min-h-10 flex-wrap items-center justify-between gap-x-2 gap-y-1 px-2.5 py-1">
               <h2 className="flex min-w-0 items-center gap-1.5 font-medium">
                 <Waypoints aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-                {assigning ? 'Assignments' : 'Recipients'}
+                {assigning ? 'Assignments' : 'Dispatch preview'}
                 {assigning && <span className="rounded bg-muted px-1.5 py-0.5 tabular-nums text-muted-foreground">{plan.items.length}</span>}
               </h2>
-              <Button type="button" variant="ghost" size="sm" className="h-7 px-2" onClick={() => setAssigning(!assigning)}>
+              <Button type="button" variant="ghost" size="sm" className="h-7 px-2" onClick={() => setDispatchMode(assigning ? 'single' : 'split')}>
                 {assigning ? 'Send as one' : 'Split by agent'}
               </Button>
             </div>
-            {assigning && (
+            {dispatchMode !== 'single' && (
               <ul className="divide-y divide-border border-t border-border bg-background">
                 {plan.items.map(({ agent, instruction }, index) => (
                   <li key={agent + ':' + index} className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-2 px-2.5 py-2">
                     <AgentAvatar name={agent} size={18} className="mt-0.5" />
                     <div className="min-w-0">
                       <p className="truncate font-medium" title={agent}>@{agent}</p>
-                      <p className="mt-0.5 line-clamp-2 whitespace-pre-wrap break-words text-muted-foreground" title={instruction}>{instruction}</p>
+                      {assigning ? (
+                        <textarea aria-label={`Instruction for @${agent}`} rows={2}
+                          value={assignmentEdits?.draft === message ? assignmentEdits.values[index] ?? instruction : instruction}
+                          onChange={(event) => {
+                            const value = event.target.value;
+                            setAssignmentEdits((prev) => ({
+                              draft: message,
+                              values: { ...(prev?.draft === message ? prev.values : {}), [index]: value },
+                            }));
+                          }}
+                          className="mt-1 block w-full resize-y rounded-md border border-input bg-card p-1.5 text-xs focus-visible:ring-2 focus-visible:ring-ring"
+                        />
+                      ) : <p className="mt-0.5 line-clamp-2 whitespace-pre-wrap break-words text-muted-foreground" title={instruction}>{instruction}</p>}
                     </div>
                   </li>
                 ))}
@@ -896,7 +926,9 @@ export function PromptComposer({
             <p className={cn('border-t border-border px-2.5 py-1.5 text-muted-foreground',
               assigning && assignmentError && 'text-status-warning')} aria-live="polite">
               {assigning ? assignmentError || 'Shared folders run in order. Separate folders can run together.'
-                : `One message to @${extractMentionSegments(message, agents)[0]?.agent ?? plan.items[0].agent}`}
+                : dispatchMode === 'single'
+                  ? `One message to @${extractMentionSegments(message, agents)[0]?.agent ?? plan.items[0].agent}`
+                  : 'Review the split before sending.'}
             </p>
           </section>
         )}
@@ -993,7 +1025,7 @@ export function PromptComposer({
               {onlineAgents.length > 1 && !multiple && !assigning && (
                 <Button type="button" variant="ghost" size="sm" className="h-7 gap-1.5 px-2 text-xs"
                   onClick={() => {
-                    setAssigning(true);
+                    setDispatchMode('split');
                     textareaRef.current?.focus();
                   }}>
                   <Waypoints className="size-3.5" /> Assign
@@ -1169,7 +1201,7 @@ export function PromptComposer({
                       onClick={handleSend}
                       disabled={!canSend}
                       className="size-7 rounded-full shadow-none"
-                      aria-label={isWorking ? 'Queue message' : 'Send message'}
+                      aria-label={assigning ? 'Send assignments' : multiple && dispatchMode === null ? 'Review assignments' : isWorking ? 'Queue message' : 'Send message'}
                     >
                       <ArrowUp className="size-3.5 stroke-[2.5]" />
                     </Button>

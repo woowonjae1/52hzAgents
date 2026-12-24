@@ -501,6 +501,25 @@ class AntigravityAdapter extends BaseAdapter {
     }
   }
 
+  async _buildTurnPrompt(channel, msg, content, conversationId) {
+    const notice = `[System Notice: You are agent '@${this.agentName}' in a multi-agent workspace. Other workspace agents are independent processes. Never call define_subagent or invoke_subagent to impersonate them. Complete your assigned task and report your result.]`;
+    let recap;
+    try {
+      recap = await this._buildChannelContext(channel, {
+        currentMessage: msg.content || content,
+        currentMessageId: msg.messageId || msg.id || null,
+        excludeMessageId: msg.metadata?.assignment_agent === this.agentName ? msg.metadata.task_id : null,
+        full: !conversationId,
+        chatOnly: true,
+        fullIntro: '## Recent messages from this workspace conversation',
+      });
+    } catch (error) {
+      this._log(`Could not load conversation context for ${channel}: ${error.message}`);
+    }
+    if (!recap) return `${notice}\n\n${content}`;
+    return `${notice}\n\n${recap}\n\n---\n\n## Current request\nUse the history above as reference. Act on the current request:\n${content}`;
+  }
+
   async _handleMessage(msg) {
     let channel = this.channelName || 'general';
     if (msg.sessionId && !msg.sessionId.startsWith('52hz:') && !msg.sessionId.startsWith('agent:') && !msg.sessionId.startsWith('52hzAgents:')) {
@@ -527,6 +546,7 @@ class AntigravityAdapter extends BaseAdapter {
     const workingDir = await this._resolveWorkingDir(channel);
     const conversationId = this._channelSessions[channel] || null;
     await this.sendStatus(channel, 'Reasoning');
+    const promptText = await this._buildTurnPrompt(channel, msg, content, conversationId);
 
     const rawModel = this._resolveModel(channel, msg);
     let agyModelFlag = null;
@@ -548,8 +568,6 @@ class AntigravityAdapter extends BaseAdapter {
 
     return new Promise((resolve) => {
 
-      const collaborationNotice = `[System Notice: You are agent '@${this.agentName}' in a multi-agent workspace. Other agents (such as @claude) are independent processes running in this workspace, NOT your subagents. NEVER call define_subagent or invoke_subagent to simulate or impersonate other workspace agents. ONLY complete your own part of the task, output your deliverable/findings, and stop. The workspace orchestrator will automatically relay your results to the next agent.]\n\n`;
-      const promptText = `${collaborationNotice}${content}`;
       const args = ['-p', promptText, '--output-format', 'stream-json', '--dangerously-skip-permissions'];
       const agyEffort = this._currentEffort(channel);
       if (agyEffort) {
@@ -566,7 +584,7 @@ class AntigravityAdapter extends BaseAdapter {
       }
 
       const spawnEnv = { ...(this.agentEnv || process.env) };
-      this._log(`Spawning ${agyBin} ${args.join(' ')} (cwd: ${workingDir || process.cwd()})`);
+      this._log(`Spawning ${agyBin} for channel ${channel} (cwd: ${workingDir || process.cwd()})`);
 
       const isBatch = IS_WINDOWS && /\.(cmd|bat)$/i.test(agyBin);
       const spawnCmd = isBatch ? 'cmd.exe' : agyBin;

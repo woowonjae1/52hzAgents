@@ -52,11 +52,11 @@ export function ProjectBoard({ directory }: { directory: string }) {
 
   return (
     <section aria-label="Project work" className="@container flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-surface2">
-      <header className="app-header gap-2.5 px-3 @md:px-5">
+      <header className="app-header project-toolbar">
         <SidebarExpandButton />
         <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-selection text-primary"><Folder aria-hidden className="size-4" /></span>
         <h1 title={directory} className="min-w-0 flex-1 truncate text-[15px] font-semibold tracking-tight">{basename(directory)}</h1>
-        <Button type="button" aria-label="New task" title="New task" variant="outline" size="sm" className="h-8 shrink-0 gap-1.5 px-2.5" onClick={() => { setActiveRightTab(null); void openNewThread(); }}>
+        <Button type="button" aria-label="New task" title="New task" size="sm" className="h-8 shrink-0 gap-1.5 px-2.5" onClick={() => { setActiveRightTab(null); void openNewThread(); }}>
           <Plus aria-hidden className="size-4" /><span className="hidden @xs:inline">New task</span>
         </Button>
       </header>

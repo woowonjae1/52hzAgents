@@ -68,6 +68,7 @@ func scopeAssignment(payload, metadata map[string]interface{}, agent string) {
 		}
 		payload["content"] = strings.TrimSpace(plan.Context + "\n\n" + item.Instruction)
 		payload["mentions"] = []string{agent}
+		metadata["assignment_agent"] = agent
 		delete(metadata, "assignments")
 		return
 	}

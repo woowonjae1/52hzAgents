@@ -1336,12 +1336,14 @@ class OpenCodeAdapter extends BaseAdapter {
     const safe = detail ? OpenCodeAdapter._redact(detail).trim() : '';
     const body = safe ? `${base}\n\n> ${safe}` : base;
     const content = `⚠️ **OpenCode couldn't run** — ${body}`;
+    this._noteTurnError(channel, body);
+    this._markTurnFailed(channel);
     try {
       await this.client.sendMessage(this.workspaceId, channel, this.token, content, {
         senderType: 'agent',
         senderName: this.agentName,
         messageType: 'error',
-        metadata: { agent_mode: this._mode, error: true, error_category: category },
+        metadata: { agent_mode: this._mode, ...this._assignmentMetadata(channel), error: true, error_category: category },
         sessionId: this._sessionId,
       });
     } catch {

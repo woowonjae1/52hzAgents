@@ -10,6 +10,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const PiAdapter = require('../src/adapters/pi');
 const HermesAdapter = require('../src/adapters/hermes');
+const AntigravityAdapter = require('../src/adapters/antigravity');
 
 function withMessages(Adapter, messages) {
   const calls = [];
@@ -60,4 +61,25 @@ test('hermes uses a plain intro and the recap is not empty any more', async () =
   const { adapter } = withMessages(HermesAdapter, [M('1', 'user', 'hello'), M('2', 'claude', 'hi')]);
   const text = await adapter._getRecentHistoryText('ch-1');
   assert.equal(text, '## Recent Workspace Messages\n\n[user] hello\n[claude] hi');
+});
+
+test('Antigravity includes peer replies from before its current request, including after resuming', async () => {
+  const request = M('request', 'user', '@antigravity Review the finding above');
+  const { adapter, messages } = withMessages(AntigravityAdapter, [
+    M('peer', 'opencode', 'The file is report.tmp'),
+    ...Array.from({ length: 23 }, (_, i) => M(`status-${i}`, 'opencode', 'Waiting', { messageType: 'status' })),
+    M('tool', 'opencode', 'Raw tool output', { messageType: 'tool' }),
+    request,
+    M('later', 'user', 'Unrelated future request'),
+  ]);
+  const first = await adapter._buildTurnPrompt('channel-1', request, 'Review the finding above', null);
+  assert.match(first, /\[opencode\] The file is report\.tmp/);
+  assert.match(first, /## Current request\n[^\n]+\nReview the finding above$/);
+  assert.doesNotMatch(first, /Waiting|Raw tool output|Unrelated future request|\[user\] @antigravity/);
+
+  const followUp = M('next', 'user', '@antigravity Compare that update');
+  messages.push(M('update', 'opencode', 'The updated file is revised.tmp'), followUp);
+  const second = await adapter._buildTurnPrompt('channel-1', followUp, 'Compare that update', 'agy-conversation');
+  assert.match(second, /\[opencode\] The updated file is revised\.tmp/);
+  assert.doesNotMatch(second, /report\.tmp|\[user\] @antigravity/);
 });

@@ -111,6 +111,8 @@ export interface DecisionResponse {
 export interface WorkspaceMessageMetadata extends Record<string, unknown> {
   queue_notice?: string;
   assignments?: import('./assignments').AssignmentPlan;
+  assignment_retry_of?: string;
+  handoff_source?: { message_id: string; agent: string; recipient: string };
   queued_agents?: string[];
   task_id?: string;
   turn_id?: string;
@@ -624,6 +626,7 @@ export function eventToMessage(event: ONMEvent): WorkspaceMessage {
   const sessionId = (event.target || '').replace(/^channel\//, '');
   const clientMsgId = (metadata.client_message_id as string) || (payload.client_message_id as string) || (event.client_message_id as string) || undefined;
   const messageId = event.event_id || (event as { id?: string }).id || '';
+  if (!metadata.attachments && Array.isArray(payload.attachments)) metadata.attachments = payload.attachments;
 
   // Ensure todos and plan from payload are available in metadata
   if (!metadata.todos && (payload.todos || payload.plan)) {

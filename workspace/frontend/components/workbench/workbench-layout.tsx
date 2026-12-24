@@ -14,11 +14,12 @@ import { DiffStudioPanel } from './diff-studio-panel';
 import { TerminalPanel } from './terminal-panel';
 import { TurnDiffPanel } from './turn-diff-panel';
 import { ReviewProvider } from '@/lib/review-context';
+import { useIsDesktop } from '@/lib/desktop';
 import { Hint } from '@/components/ui/hint';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
-import { ArrowLeft, X, FileDiff, Terminal, ListTree } from 'lucide-react';
+import { ArrowLeft, X, FileDiff, Terminal, ListTree, PanelRight } from 'lucide-react';
 
 const inspectorTabs = [
   { value: 'activity', label: 'Execution', Icon: ListTree },
@@ -61,6 +62,7 @@ export function WorkbenchLayout({
   } = useLayout();
 
   const { currentSessionId, activeProjectDir } = useWorkspace();
+  const isDesktop = useIsDesktop();
   const [activityTarget, setActivityTarget] = React.useState<HTMLDivElement | null>(null);
   const isHome = viewMode === 'home';
   const isSettings = viewMode === 'settings';
@@ -178,26 +180,33 @@ export function WorkbenchLayout({
                 }}
                 className="flex min-h-0 flex-1 flex-col"
               >
-                <div className="@container app-header justify-between gap-2 bg-card px-2 select-none">
-                  <TabsList aria-label="Session inspector views" className="grid h-9 flex-1 grid-cols-[1.2fr_0.8fr_1fr] gap-0.5 overflow-hidden rounded-lg bg-muted p-0.5">
-                    {inspectorTabs.map(({ value, label, Icon }) => (
-                      <TabsTrigger key={value} value={value} aria-label={label} title={label}
-                        className="h-full min-w-0 justify-center gap-1.5 rounded-md px-1 after:hidden data-[state=active]:bg-card data-[state=active]:text-primary data-[state=active]:shadow-2xs">
-                        <Icon aria-hidden className="size-3.5 shrink-0" />
-                        <span className="sr-only @min-[16rem]:not-sr-only">{label}</span>
-                      </TabsTrigger>
-                    ))}
-                  </TabsList>
-                  <div className="flex shrink-0 items-center">
+                <header className="@container shrink-0 border-b border-border bg-card select-none">
+                  <div className="app-header inspector-titlebar relative">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <PanelRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+                      <h2 className="truncate text-sm font-semibold">Inspector</h2>
+                    </div>
                     <Hint label="Close inspector">
-                      <Button type="button" variant="ghost" mode="icon" size="sm" className="size-8" aria-label="Close inspector" onClick={closeInspector}>
+                      <Button type="button" variant="ghost" mode="icon" size="sm"
+                        className="absolute top-1/2 size-8 -translate-y-1/2"
+                        style={{ insetInlineEnd: isDesktop ? 'calc(var(--window-controls-inset, 138px) + 0.25rem)' : '0.25rem' }}
+                        aria-label="Close inspector" onClick={closeInspector}>
                         {projectView ? (
                           <><ArrowLeft aria-hidden className="size-4 min-[1440px]:hidden" /><X aria-hidden className="hidden size-4 min-[1440px]:block" /></>
                         ) : <X aria-hidden className="size-4" />}
                       </Button>
                     </Hint>
                   </div>
-                </div>
+                  <TabsList aria-label="Session inspector views" className="grid h-9 grid-cols-3 gap-0 px-2 @min-[17rem]:px-3">
+                    {inspectorTabs.map(({ value, label, Icon }) => (
+                      <TabsTrigger key={value} value={value} aria-label={label} title={label}
+                        className="h-full min-w-0 justify-center gap-1.5 rounded-t-md px-1 after:inset-x-1.5 after:h-0.5 data-[state=active]:text-primary data-[state=active]:after:bg-primary">
+                        <Icon aria-hidden className="size-3.5 shrink-0" />
+                        <span className="sr-only @min-[16rem]:not-sr-only">{label}</span>
+                      </TabsTrigger>
+                    ))}
+                  </TabsList>
+                </header>
                 <TabsContent value="activity" forceMount className="min-h-0 flex-1 overflow-hidden data-[state=inactive]:hidden">
                   <div ref={setActivityTarget} className="h-full min-h-0" />
                 </TabsContent>

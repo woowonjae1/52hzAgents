@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Activity, ChevronRight, CircleAlert, CornerDownRight, FileDiff, Files, ListTree, ShieldCheck, ShieldX,
+  Activity, ChevronRight, CircleAlert, CornerDownRight, FileDiff, Files, ShieldCheck, ShieldX,
 } from 'lucide-react';
 import type { TurnDiffSelection } from '@/components/layout/layout-context';
 import { EventLinePre } from '@/components/ai-elements/event-line';
@@ -33,7 +33,7 @@ type ActivityRow = {
   agentName: string;
   time: string | null;
 } & (
-  | { kind: 'event'; label: string; decision?: 'approved' | 'denied' }
+  | { kind: 'event'; label: string; decision?: 'approved' | 'denied'; retrySource?: WorkspaceMessage }
   | { kind: 'files'; changes: Omit<TurnDiffSelection, 'path'> }
   | {
     kind: 'tool';
@@ -63,11 +63,46 @@ function collectActivity(
     const request = message.metadata.tool_approval_request;
     return request?.approval_id ? [[request.approval_id, message] as const] : [];
   }));
+  const assignments = new Map(messages.flatMap((message) =>
+    isAssignmentPlan(message.metadata.assignments) && !message.messageId.startsWith('optimistic-')
+      ? [[message.metadata.task_id || message.messageId, message] as const] : []));
+  const attempts = new Map(assignments);
+  const latestRetries = new Map<string, string>();
+  for (const message of messages) {
+    const original = message.metadata.assignment_retry_of;
+    const source = original && assignments.get(original);
+    if (source && message.senderType === 'human' && !message.messageId.startsWith('optimistic-')) {
+      attempts.set(message.metadata.task_id || message.messageId, source);
+      const agent = message.content.match(/^@([\w.-]+)\s/)?.[1];
+      if (agent) latestRetries.set(JSON.stringify([source.messageId, agent]), message.metadata.task_id || message.messageId);
+    }
+  }
+  const activeAssignments = new Map<string, string>();
+  const legacyFailures = new Map<string, string>();
+  for (const message of messages) {
+    if (message.senderType !== 'agent') continue;
+    const kind = executionKind(message);
+    if (kind === 'status') {
+      const id = message.metadata.task_id;
+      if (id && attempts.has(id)) activeAssignments.set(message.senderName, id);
+      else activeAssignments.delete(message.senderName);
+    } else if (kind === 'error' || kind === 'message') {
+      // Older connectors tagged the start of an assignment but not its error.
+      const id = activeAssignments.get(message.senderName);
+      if (kind === 'error' && !message.metadata.task_id && id) legacyFailures.set(message.messageId, id);
+      activeAssignments.delete(message.senderName);
+    }
+  }
   const rows: ActivityRow[] = [];
   for (const message of resolveToolPairs(messages).slice().reverse()) {
     const { messageId, senderName, createdAt, metadata } = message;
     const row = { id: messageId, messageId, agentName: senderName, time: createdAt };
     if (message.senderType !== 'agent') {
+      const handoff = metadata.handoff_source;
+      if (handoff?.message_id && handoff.agent && handoff.recipient) {
+        rows.push({ ...row, agentName: handoff.recipient, messageId: handoff.message_id, kind: 'event',
+          label: 'Handoff from @' + handoff.agent });
+      }
       const response = metadata.tool_approval_response;
       const request = response && approvals.get(response.approval_id);
       if (typeof response?.granted === 'boolean' && request?.sessionId === message.sessionId) {
@@ -98,7 +133,15 @@ function collectActivity(
         : kind === 'status' ? message.content.trim().slice(0, 100)
         : kind === 'error' ? 'Execution failed'
         : kind === 'message' && !turn?.changes?.length && message.content ? 'Reply' : '';
-      if (label) rows.push({ ...row, kind: 'event', label });
+      if (label) {
+        const taskId = metadata.task_id || legacyFailures.get(messageId);
+        const source = kind === 'error' && taskId ? attempts.get(taskId) : undefined;
+        const latestRetry = source && latestRetries.get(JSON.stringify([source.messageId, senderName]));
+        const superseded = latestRetry && taskId !== latestRetry;
+        const retrySource = !superseded && source?.metadata.assignments?.items.some((item) => item.agent === senderName)
+          ? source : undefined;
+        rows.push({ ...row, kind: 'event', label, retrySource });
+      }
     }
     if (kind === 'tool' && !approval) {
       const step = parseMessageStep(message);
@@ -127,7 +170,7 @@ const statusStyles = {
   approval: 'text-status-warning',
   error: 'text-status-danger',
   queued: 'text-foreground-muted',
-  running: 'text-selection-foreground motion-safe:animate-pulse',
+  running: 'text-primary',
   completed: 'text-status-success',
   ready: 'text-foreground-muted',
   offline: 'text-foreground-extra-muted',
@@ -204,7 +247,7 @@ function ActivityTool({
 }
 
 export function SessionActivity({
-  agents, participants, turns, messages, pending, selectedDiff, turnDiffs, workingDir, active, focus, onOpenDiff, onReveal, onOpenAgents,
+  agents, participants, turns, messages, pending, selectedDiff, turnDiffs, workingDir, active, focus, onOpenDiff, onReveal, onOpenAgents, onRetryAssignment,
 }: {
   agents: WorkspaceAgent[];
   participants: string[];
@@ -219,6 +262,7 @@ export function SessionActivity({
   onOpenDiff: (selection: TurnDiffSelection) => void;
   onReveal: (id: string) => void;
   onOpenAgents: () => void;
+  onRetryAssignment: (source: WorkspaceMessage, agent: string) => Promise<void>;
 }) {
   const rows = useMemo(() => collectActivity(messages, pending, turnDiffs, workingDir), [messages, pending, turnDiffs, workingDir]);
   const log = useRef<HTMLDivElement>(null);
@@ -226,6 +270,7 @@ export function SessionActivity({
   const handledFocus = useRef<ExecutionFocus | null>(null);
   const [target, setTarget] = useState<{ rowId: string; path?: string; openTool?: boolean } | null>(null);
   const [agentFilter, setAgentFilter] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState<string | null>(null);
   const queued = useMemo(() => {
     const waiting = new Map<string, string>();
     for (const message of messages) {
@@ -323,15 +368,9 @@ export function SessionActivity({
       )}
 
       {agentNames.length > 0 && (
-        <section aria-label="Agents in this session" className="shrink-0 border-b border-border bg-surface2 px-3 py-3">
-          <div className="mb-1.5 flex items-center justify-between">
-            <h2 className="text-xs font-semibold">Agents</h2>
-            {rows.length > 0 && <Button type="button" variant="ghost" size="sm" aria-pressed={filteredAgent === null}
-              onClick={() => setAgentFilter(null)} className={cn('h-6', filteredAgent === null && 'bg-muted text-foreground')}>
-              All agents
-            </Button>}
-          </div>
-          <div className="max-h-[min(12rem,25vh)] overflow-y-auto">
+        <section aria-label="Agents in this session" className="shrink-0 border-b border-border bg-surface2 px-3 py-2.5">
+          <h2 className="mb-1.5 text-xs font-semibold text-muted-foreground">Agents</h2>
+          <div className="max-h-[min(12rem,25vh)] space-y-0.5 overflow-y-auto">
             {agentNames.map((name) => {
               const turn = turns.find((item) => item.agentName === name);
               const action = pending.find((item) => item.agentName === name);
@@ -351,22 +390,24 @@ export function SessionActivity({
                 && Date.parse(latestTool.time) >= Date.parse(turn.startedAt);
               const currentTool = state === 'running' && toolStartedDuringTurn
                 && (latestTool.status === 'running' || latestTool.status === 'pending') ? latestTool : null;
-              const currentAction = currentTool && [currentTool.label, currentTool.summary].filter(Boolean).join(' · ');
+              const summary = currentTool?.summary?.trim();
+              const currentAction = currentTool && (summary && !/^[{\[]/.test(summary)
+                ? `${currentTool.label} · ${summary}`
+                : currentTool.label);
               return (
                 <button key={name} type="button" aria-pressed={filteredAgent === name}
                   aria-label={name + ' ' + label} aria-description={currentAction || undefined}
                   onClick={() => setAgentFilter(filteredAgent === name ? null : name)}
                   className={cn(
-                    'flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-[13px] hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
-                    filteredAgent === name && 'bg-selection hover:bg-selection',
+                    'flex min-h-8 w-full items-center gap-2 rounded-md border border-transparent px-2 text-left text-[13px] hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                    filteredAgent === name && 'border-border bg-card hover:bg-card',
                   )}>
-                  <BadgeDot aria-hidden className={cn('shrink-0 opacity-100', statusStyles[state])} />
+                  <BadgeDot aria-hidden className={cn('shrink-0 opacity-100', statusStyles[state], state === 'running' && 'motion-safe:animate-pulse')} />
                   <span className="min-w-0 flex-1 py-1">
                     <span className="block truncate font-medium">{name}</span>
                     {currentAction && <span className="block truncate text-xs text-muted-foreground" title={currentAction}>{currentAction}</span>}
                   </span>
-                  <span className={cn('max-w-[55%] truncate rounded px-1.5 py-0.5 text-[11px]', statusStyles[state],
-                    state === 'approval' ? 'bg-status-muted-warning' : state === 'running' ? 'bg-selection' : 'bg-muted')}
+                  <span className={cn('max-w-[45%] truncate text-[11px] font-medium', statusStyles[state])}
                     title={label}>{label}</span>
                 </button>
               );
@@ -376,13 +417,15 @@ export function SessionActivity({
       )}
 
       <div className="flex min-h-0 flex-1 flex-col bg-background">
-        {rows.length > 0 && (
-          <div className="flex min-h-10 shrink-0 items-center gap-2 border-b border-border bg-card px-3 text-xs font-semibold">
-            <ListTree aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-            <h2>Execution log</h2>
-            <span className="ml-auto shrink-0 tabular-nums font-normal text-muted-foreground">
-              {shown.length}{filteredAgent && ' / ' + rows.length}
-            </span>
+        {(rows.length > 0 || filteredAgent) && (
+          <div className="flex min-h-9 shrink-0 items-center gap-2 border-b border-border bg-card px-3 text-xs">
+            <h2 className="min-w-0 truncate font-semibold">Execution log</h2>
+            <span className="ml-auto shrink-0 tabular-nums text-muted-foreground">{shown.length} {shown.length === 1 ? 'event' : 'events'}</span>
+            {filteredAgent && (
+              <Button type="button" variant="ghost" size="sm" onClick={() => setAgentFilter(null)} className="h-6 shrink-0 px-1.5">
+                Clear filter
+              </Button>
+            )}
           </div>
         )}
         <div ref={log} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-2">
@@ -393,11 +436,7 @@ export function SessionActivity({
                 <p className="text-[13px] font-medium">
                   {filteredAgent ? 'No events from this agent' : hasRun ? 'Waiting for the first event' : 'No execution yet'}
                 </p>
-                {filteredAgent ? (
-                  <Button type="button" size="sm" variant="ghost" onClick={() => setAgentFilter(null)} className="mt-1 h-6 px-0">
-                    Show all events
-                  </Button>
-                ) : !hasAvailableAgent && !hasRun && pending.length === 0 ? (
+                {!filteredAgent && (!hasAvailableAgent && !hasRun && pending.length === 0 ? (
                   <Button type="button" size="sm" variant="ghost" onClick={onOpenAgents} className="mt-1 h-6 px-0">
                     {agents.length > 0 ? 'Manage connections' : 'Connect an agent'}
                   </Button>
@@ -405,7 +444,7 @@ export function SessionActivity({
                   <p className="mt-0.5 text-xs text-muted-foreground">
                     {pending.length > 0 ? 'Review the request above to continue.' : hasRun ? 'Tool activity will appear here as it arrives.' : 'Send a task in the conversation to start a run.'}
                   </p>
-                )}
+                ))}
               </div>
             </div>
           )}
@@ -445,13 +484,31 @@ export function SessionActivity({
                   ) : row.kind === 'tool' ? (
                     <ActivityTool row={row} focus={target?.rowId === row.id && target.openTool ? target : null} onReveal={onReveal} onOpenDiff={onOpenDiff} />
                   ) : (
-                    <Button type="button" variant="ghost" size="sm" data-execution-trigger title={row.label} onClick={() => onReveal(row.messageId)}
-                      className="h-auto min-h-7 max-w-full justify-start gap-2 px-1.5 text-left text-xs font-normal">
-                      {row.decision === 'approved' && <ShieldCheck aria-hidden className="size-3.5 text-status-success" />}
-                      {row.decision === 'denied' && <ShieldX aria-hidden className="size-3.5 text-status-warning" />}
-                      <span className="min-w-0 truncate">{row.label}</span>
-                      <CornerDownRight aria-hidden className="size-3 shrink-0 text-muted-foreground" />
-                    </Button>
+                    <div className="flex min-w-0 items-center gap-1">
+                      <Button type="button" variant="ghost" size="sm" data-execution-trigger title={row.label} onClick={() => onReveal(row.messageId)}
+                        className="h-auto min-h-7 min-w-0 justify-start gap-2 px-1.5 text-left text-xs font-normal">
+                        {row.decision === 'approved' && <ShieldCheck aria-hidden className="size-3.5 text-status-success" />}
+                        {row.decision === 'denied' && <ShieldX aria-hidden className="size-3.5 text-status-warning" />}
+                        <span className="min-w-0 truncate">{row.label}</span>
+                        <CornerDownRight aria-hidden className="size-3 shrink-0 text-muted-foreground" />
+                      </Button>
+                      {row.retrySource && (
+                        <Button type="button" variant="outline" size="sm" className="ml-auto shrink-0"
+                          aria-label={`Retry assignment for @${row.agentName}`}
+                          disabled={retrying !== null || turns.some((turn) => turn.agentName === row.agentName && turn.state === 'running')}
+                          onClick={async () => {
+                            if (!row.retrySource) return;
+                            setRetrying(row.id);
+                            try {
+                              await onRetryAssignment(row.retrySource, row.agentName);
+                            } finally {
+                              setRetrying(null);
+                            }
+                          }}>
+                          {retrying === row.id ? 'Retrying…' : 'Retry'}
+                        </Button>
+                      )}
+                    </div>
                   )}
                 </div>
               );

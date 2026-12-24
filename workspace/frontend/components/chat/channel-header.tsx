@@ -135,12 +135,12 @@ export function ChannelHeader({
       : currentSessionId && !isDraftSessionId(currentSessionId) ? 'Session' : 'New Session';
 
   return (
-    <header aria-label="Session toolbar" className="@container app-header h-auto min-h-[var(--header-height)] px-2.5 sm:px-3">
+    <header aria-label="Session toolbar" className="@container app-header session-toolbar min-h-[var(--header-height)]">
       <div className={cn(
-        'grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 py-2',
+        'grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 py-1.5',
         !onCloseTask && '@min-[40rem]:grid-cols-[minmax(0,1fr)_auto_auto]',
       )}>
-        <div className={cn("flex min-w-0 items-center gap-1.5", onCloseTask && "col-span-2")}>
+        <div className="flex min-w-0 items-center gap-1.5">
           {!onCloseTask && <SidebarExpandButton />}
           {!isDM && currentSessionWorkingDir && !onCloseTask && (
             <div className="hidden min-w-0 shrink-0 items-center gap-0.5 @min-[55rem]:flex">
@@ -194,8 +194,10 @@ export function ChannelHeader({
           )}
         </div>
 
-        <div className={cn('col-start-2 flex shrink-0 items-center gap-0.5 self-start',
-          onCloseTask ? 'row-start-2' : 'row-start-1 @min-[40rem]:col-start-3')}>
+        <div role="group" aria-label="Session controls" className={cn(
+          'col-start-2 row-start-1 flex shrink-0 items-center gap-0.5 justify-self-end',
+          !onCloseTask && '@min-[40rem]:col-start-3',
+        )}>
           <Hint label="Search and filter conversation">
             <button type="button" aria-label="Search and filter conversation" aria-pressed={filterOpen || filterActive}
               onClick={onToggleFilter} className={cn(headerIconButtonClass, (filterOpen || filterActive) && 'bg-muted text-foreground')}>
@@ -241,18 +243,21 @@ export function ChannelHeader({
           </DropdownMenu>
 
           {onCloseTask && (
-            <div className="ml-0.5 border-l border-border pl-1">
-              <button type="button" aria-label="Close task detail" title="Close task detail" onClick={onCloseTask} className={headerIconButtonClass}>
-                <X className="size-4" />
-              </button>
-            </div>
+            <>
+              <span aria-hidden className="mx-0.5 h-4 w-px bg-border" />
+              <Hint label="Close task detail">
+                <button type="button" aria-label="Close task detail" onClick={onCloseTask} className={headerIconButtonClass}>
+                  <X aria-hidden className="size-4" />
+                </button>
+              </Hint>
+            </>
           )}
         </div>
 
         {(currentSession || gitStatus || attentionCount > 0 || workingHere.length > 0 || isDM) && (
           <div aria-label="Session status" className={cn(
-            'row-start-2 flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5',
-            onCloseTask ? 'col-start-1' : 'col-span-2 @min-[40rem]:col-span-1 @min-[40rem]:col-start-2 @min-[40rem]:row-start-1',
+            'col-span-2 row-start-2 flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5',
+            !onCloseTask && '@min-[40rem]:col-span-1 @min-[40rem]:col-start-2 @min-[40rem]:row-start-1',
           )}>
             {isDM && <span className="px-1 text-xs text-muted-foreground">Read only</span>}
             {!isDM && currentSession && (

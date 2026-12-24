@@ -11,9 +11,8 @@ const { AuthDiscovery } = require('./auth-discovery');
 
 // Local-only HTTP server so the (browser-based) frontend can offer a real
 // folder picker for "Open Folder" threads. A browser can never learn a real
-// absolute filesystem path on its own — the File System Access API only
-// yields an opaque, non-transferable directory handle — but wwj runs on the
-// actual machine and can list real paths. Bound to 127.0.0.1 only: this must
+// absolute filesystem path on its own, but wwj runs on the actual machine
+// and can list real paths. Bound to 127.0.0.1 only: this must
 // never be reachable from another host on the network.
 const BROWSE_SERVER_PORT = Number(process.env.WWJ_BROWSE_PORT) || 47893;
 
@@ -1050,6 +1049,23 @@ class Daemon {
   // Local folder-browse server (real "Open Folder" picker for the frontend)
   // ---------------------------------------------------------------------------
 
+  _listWindowsDrives() {
+    if (!IS_WINDOWS) return Promise.resolve([]);
+    if (this._driveList && Date.now() < this._driveList.expiresAt) return this._driveList.result;
+
+    const script = "[IO.DriveInfo]::GetDrives() | Where-Object { $_.DriveType -in 'Fixed', 'Removable', 'Ram' } | ForEach-Object { $_.Name }";
+    const result = new Promise((resolve) => {
+      execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script],
+        { timeout: 2000, windowsHide: true }, (error, stdout) => {
+          const drives = error ? [] : stdout.split(/\r?\n/).map((line) => line.trim())
+            .filter((line) => /^[a-z]:\\$/i.test(line));
+          resolve(drives);
+        });
+    });
+    this._driveList = { result, expiresAt: Date.now() + 15_000 };
+    return result;
+  }
+
   /**
    * Trigger a REAL native OS folder-picker dialog and resolve to the chosen
    * absolute path (or null if the user cancelled). wwj runs on the actual
@@ -1058,12 +1074,12 @@ class Daemon {
    * browser. Requires an interactive desktop session; there is no headless
    * fallback (that's inherent to "show a native dialog", not a bug).
    */
-  _pickFolderNative() {
+  _pickFolderNative(signal) {
     const execFileAsync = (cmd, args) => new Promise((resolve, reject) => {
       // windowsHide only hides the spawned console host window (PowerShell's own
       // black terminal) — it has no effect on GUI windows the process creates,
       // so the FolderBrowserDialog itself still shows normally.
-      execFile(cmd, args, { timeout: 300000, windowsHide: true }, (err, stdout) => {
+      execFile(cmd, args, { signal, timeout: 300000, windowsHide: true }, (err, stdout) => {
         if (err) { reject(err); return; }
         resolve(stdout.trim());
       });
@@ -1072,9 +1088,16 @@ class Daemon {
     if (IS_WINDOWS) {
       const script = [
         'Add-Type -AssemblyName System.Windows.Forms',
-        '$f = New-Object System.Windows.Forms.FolderBrowserDialog',
-        "if ($f.ShowDialog() -eq 'OK') { Write-Output $f.SelectedPath }",
-      ].join('; ');
+        '$owner = New-Object System.Windows.Forms.Form',
+        '$owner.TopMost = $true',
+        '$owner.ShowInTaskbar = $false',
+        '$owner.Opacity = 0',
+        '$picker = New-Object System.Windows.Forms.FolderBrowserDialog',
+        'try {',
+        '  $owner.Show(); $owner.Activate();',
+        "  if ($picker.ShowDialog($owner) -eq 'OK') { Write-Output $picker.SelectedPath }",
+        '} finally { $picker.Dispose(); $owner.Dispose() }',
+      ].join('\n');
       // Deliberately NOT combined with -WindowStyle Hidden: stacking that on top
       // of windowsHide (CREATE_NO_WINDOW) left the process without a usable
       // interactive window station, so the FolderBrowserDialog would open but
@@ -1121,7 +1144,7 @@ class Daemon {
       }
 
       if (req.method === 'OPTIONS') {
-        res.writeHead(204, { 'Access-Control-Allow-Methods': 'GET', 'Access-Control-Allow-Headers': 'Content-Type' });
+        res.writeHead(204, { 'Access-Control-Allow-Methods': 'GET', 'Access-Control-Allow-Headers': 'Content-Type, X-WWJ-Directory-Picker' });
         res.end();
         return;
       }
@@ -1129,18 +1152,61 @@ class Daemon {
       let url;
       try { url = new URL(req.url, 'http://localhost'); } catch { url = null; }
 
+      if (req.method === 'GET' && url?.pathname === '/directories') {
+        const reply = (status, data) => {
+          if (res.destroyed) return;
+          res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+          res.end(JSON.stringify(data));
+        };
+        if (!isAllowedOrigin(origin) || req.headers['x-wwj-directory-picker'] !== '1') {
+          reply(403, { error: 'Open the local workbench to browse directories.' });
+          return;
+        }
+        const rawPath = url.searchParams.get('path') || os.homedir();
+        const requested = IS_WINDOWS && /^[a-z]:$/i.test(rawPath) ? rawPath + '\\' : rawPath;
+        // Only local filesystem paths. In particular, do not initiate Windows
+        // network-share authentication from a path pasted into the browser.
+        if (!path.isAbsolute(requested) || (IS_WINDOWS && !/^[a-z]:[\\/]/i.test(requested))) {
+          reply(400, { error: 'Enter an absolute path on this computer.' });
+          return;
+        }
+        const directory = path.resolve(requested);
+        Promise.all([fs.promises.readdir(directory, { withFileTypes: true }), this._listWindowsDrives()]).then(([entries, drives]) => {
+          const parent = path.dirname(directory);
+          const directories = entries.filter((entry) => entry.isDirectory())
+            .map((entry) => ({ name: entry.name, path: path.join(directory, entry.name) }))
+            .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+          const drive = IS_WINDOWS ? path.parse(directory).root.toUpperCase() : null;
+          const availableDrives = drive ? [...new Set([...drives.map((item) => item.toUpperCase()), drive])].sort() : [];
+          reply(200, { path: directory, parent: parent === directory ? null : parent, directories, drive, drives: availableDrives });
+        }).catch((error) => {
+          if (error.code === 'ENOENT' || error.code === 'ENOTDIR') {
+            reply(404, { error: 'Folder not found on this computer.' });
+          } else {
+            reply(500, { error: 'Could not read this folder.' });
+          }
+        });
+        return;
+      }
+
       if (!url || url.pathname !== '/browse-folder' || req.method !== 'GET') {
         res.writeHead(404, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: 'Not found' }));
         return;
       }
 
-      this._pickFolderNative()
+      const picker = new AbortController();
+      res.once('close', () => {
+        if (!res.writableEnded) picker.abort();
+      });
+      this._pickFolderNative(picker.signal)
         .then((selected) => {
+          if (picker.signal.aborted) return;
           res.writeHead(200, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ path: selected }));
         })
         .catch((e) => {
+          if (picker.signal.aborted) return;
           res.writeHead(500, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: e.message }));
         });

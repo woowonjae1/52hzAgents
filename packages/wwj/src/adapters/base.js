@@ -753,6 +753,11 @@ class BaseAdapter {
    */
   _enterTurnMode(channel, msg) {
     if (!this._turnModeOverride) this._turnModeOverride = {};
+    const meta = msg?.metadata;
+    if (meta?.assignment_agent === this.agentName || typeof meta?.assignment_retry_of === 'string') {
+      this._assignmentTaskIds ??= {};
+      this._assignmentTaskIds[channel] = meta.task_id || msg.messageId;
+    }
     // A delegated lane carries its profile's mode, and that wins over the
     // message's: a Review lane stays read-only whatever the delegator was in.
     const lane = this._laneDispatch(msg);
@@ -763,6 +768,12 @@ class BaseAdapter {
 
   _exitTurnMode(channel) {
     if (this._turnModeOverride) delete this._turnModeOverride[channel];
+    if (this._assignmentTaskIds) delete this._assignmentTaskIds[channel];
+  }
+
+  _assignmentMetadata(channel) {
+    const taskId = this._assignmentTaskIds?.[channel];
+    return taskId ? { task_id: taskId } : {};
   }
 
   /** Run one turn's handler with its channel attached to the async context. */
@@ -1763,7 +1774,9 @@ class BaseAdapter {
     const {
       currentMessage = '',
       currentMessageId = null,
+      excludeMessageId = null,
       full = false,
+      chatOnly = false,
       // What a `full` recap opens with. The default fits an adapter whose
       // session was lost; one that keeps no session says so instead.
       fullIntro = 'You previously worked in this channel but your prior session is no ' +
@@ -1771,10 +1784,18 @@ class BaseAdapter {
     } = opts;
     if (!this._recapCursor) this._recapCursor = {};
 
-    const messages = await this.client.getRecentMessages(
+    let messages = await this.client.getRecentMessages(
       this.workspaceId, channelName, this.token, 60
     );
     if (!messages || messages.length === 0) return null;
+
+    if (chatOnly) {
+      const currentIndex = currentMessageId ? messages.findIndex((m) => m.messageId === currentMessageId) : -1;
+      if (currentIndex >= 0) messages = messages.slice(0, currentIndex + 1);
+      // Apply the tail limit after dropping execution events, so a burst of
+      // tool updates doesn't crowd the latest user and peer replies out.
+      messages = messages.filter((m) => (m.messageType || 'chat') === 'chat');
+    }
 
     const cursor = full ? null : this._recapCursor[channelName];
 
@@ -1815,7 +1836,8 @@ class BaseAdapter {
       const text = (m.content || '').trim();
       if (!text) continue;
       // Exclude the message being handled — the caller appends it below.
-      if (currentMessageId ? m.messageId === currentMessageId : text === currentMessage) continue;
+      if ((currentMessageId ? m.messageId === currentMessageId : text === currentMessage) ||
+        (excludeMessageId && m.messageId === excludeMessageId)) continue;
       // Our own posts are already in a live session's history.
       if (incremental && m.senderType !== 'human' && m.senderName === this.agentName) continue;
       const who = m.senderType === 'human'
@@ -1858,7 +1880,7 @@ class BaseAdapter {
         senderType: 'agent',
         senderName: this.agentName,
         messageType: 'status',
-        metadata: { agent_mode: this._mode, ...meta },
+        metadata: { agent_mode: this._mode, ...this._assignmentMetadata(channel), ...meta },
         sessionId: this._sessionId,
       });
     } catch (e) {
@@ -2067,7 +2089,7 @@ class BaseAdapter {
       else if (preview) body = `Dev server running at ${preview.url}`;
     }
 
-    const metadata = {};
+    const metadata = this._assignmentMetadata(channel);
     if (questions) metadata.questions = questions;
     if (preview) metadata.preview = preview;
 
@@ -2136,6 +2158,7 @@ class BaseAdapter {
         senderType: 'agent',
         senderName: this.agentName,
         messageType: 'error',
+        metadata: this._assignmentMetadata(channel),
         sessionId: this._sessionId,
       });
     } catch (e) {

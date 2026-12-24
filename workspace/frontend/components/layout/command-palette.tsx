@@ -43,7 +43,7 @@ import {
   ArrowRight,
   Layers,
 } from 'lucide-react';
-import { browseForFolder, recentWorkingDirs, rememberWorkingDir } from '@/components/chat/project-folder-picker';
+import { ProjectFolderDialog, recentWorkingDirs, rememberWorkingDir } from '@/components/chat/project-folder-picker';
 import { cn } from '@/lib/utils';
 import { toast } from '@/lib/toast';
 import { workspaceApi } from '@/lib/api';
@@ -102,6 +102,7 @@ export const COMMAND_PALETTE_EVENT = 'app:command-palette';
 
 export function CommandPalette() {
   const [open, setOpen] = useState(false);
+  const [projectPickerOpen, setProjectPickerOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [activeCategory, setActiveCategory] = useState<CommandCategory>('All');
@@ -238,15 +239,7 @@ export function CommandPalette() {
         category: 'Projects',
         title: 'Open folder',
         icon: <Plus className="size-4 text-primary" />,
-        action: async () => {
-          const dir = await browseForFolder();
-          if (dir) {
-            rememberWorkingDir(dir);
-            await openProject(dir);
-            setViewMode('threads');
-            toast.success(`Opened repository: ${basename(dir)}`);
-          }
-        },
+        action: () => setProjectPickerOpen(true),
       },
       ...Array.from(projectMap.values()).map(({ path, count }) => {
         const name = basename(path);
@@ -574,6 +567,16 @@ export function CommandPalette() {
     'Actions',
     'Sessions',
   ];
+
+  if (projectPickerOpen) {
+    return (
+      <ProjectFolderDialog onClose={() => setProjectPickerOpen(false)} onSelect={async (dir) => {
+        await openProject(dir);
+        rememberWorkingDir(dir);
+        setViewMode('threads');
+      }} />
+    );
+  }
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
