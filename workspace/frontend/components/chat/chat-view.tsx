@@ -42,7 +42,7 @@ import { SignalMark } from '@/components/brand/signal-mark';
 import { SEND_FIRST_MESSAGE_EVENT, consumePendingFirstMessage, type FirstMessageRequest } from '@/lib/first-message';
 import { useGitStatus } from '@/lib/use-git-status';
 
-import { getSnapshot, currentModelFor, rememberedModel } from '@/lib/agent-model-store';
+import { rememberedModel } from '@/lib/agent-model-store';
 import { threadAgentMode } from '@/lib/agent-profiles';
 import { useAgentTurns } from '@/lib/use-agent-turns';
 import { indexTurnDiffs, type ExecutionFocus } from './execution-navigation';
@@ -744,19 +744,13 @@ export function ChatView({ activityTarget, onCloseTask }: { activityTarget?: HTM
         // Per-session choices take priority over the agent default.
         const agentModelsMeta: Record<string, string> = {};
         try {
-          const modelSnapshot = getSnapshot();
           for (const agent of agents) {
             const saved =
-              (sessionId && rememberedModel(sessionId, agent.agentName)) ||
-              rememberedModel(null, agent.agentName) ||
-              currentModelFor(modelSnapshot, agent.agentName);
+              rememberedModel(sessionId, agent.agentName, workspaceId) ||
+              rememberedModel(null, agent.agentName, workspaceId);
             if (saved) {
               agentModelsMeta[agent.agentName] = saved;
               agentModelsMeta[agent.agentName.toLowerCase()] = saved;
-              if (agent.agentType) {
-                agentModelsMeta[agent.agentType] = saved;
-                agentModelsMeta[agent.agentType.toLowerCase()] = saved;
-              }
             }
           }
         } catch {}
@@ -764,6 +758,7 @@ export function ChatView({ activityTarget, onCloseTask }: { activityTarget?: HTM
         const msgMetadata: Record<string, unknown> = {};
         if (Object.keys(agentModelsMeta).length > 0) {
           msgMetadata.agent_models = agentModelsMeta;
+          msgMetadata.agent_models_scope = 'name';
         }
         if (assignments) {
           msgMetadata.assignments = assignments;
@@ -811,7 +806,7 @@ export function ChatView({ activityTarget, onCloseTask }: { activityTarget?: HTM
         setSessionActive(sessionId, false);
       }
     },
-    [currentSessionId, currentSessionWorkingDir, createSession, setCurrentSessionId, materializeDraft, currentUser.id, currentUser.name, forceRefresh, agents, currentSession?.master, setSessionActive, updateLastMessage, recordUserMessageSent, draftKey]
+    [currentSessionId, currentSessionWorkingDir, createSession, setCurrentSessionId, materializeDraft, currentUser.id, currentUser.name, forceRefresh, agents, workspaceId, currentSession?.master, setSessionActive, updateLastMessage, recordUserMessageSent, draftKey]
   );
 
   const retryAssignment = useCallback(async (source: WorkspaceMessage, agent: string) => {

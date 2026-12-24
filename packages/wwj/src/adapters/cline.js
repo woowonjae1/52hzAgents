@@ -137,35 +137,8 @@ class ClineAdapter extends BaseAdapter {
   }
 
   _resolveModel(channel, msg) {
-    if (msg) {
-      let explicit = null;
-      if (msg.metadata?.agent_models && typeof msg.metadata.agent_models === 'object') {
-        const models = msg.metadata.agent_models;
-        const nameLower = (this.agentName || '').toLowerCase();
-        const typeLower = (this.agentType || '').toLowerCase();
-        explicit =
-          models[this.agentName] ||
-          models[nameLower] ||
-          (this.agentType && models[this.agentType]) ||
-          (typeLower && models[typeLower]) ||
-          models.cline;
-        if (!explicit) {
-          for (const k of Object.keys(models)) {
-            const kLower = k.toLowerCase();
-            if (kLower === nameLower || (typeLower && kLower === typeLower) || kLower === 'cline') {
-              explicit = models[k];
-              break;
-            }
-          }
-        }
-      }
-      explicit =
-        explicit ||
-        msg.metadata?.selected_model ||
-        msg.metadata?.model ||
-        msg.model;
-      if (explicit) return explicit;
-    }
+    const requested = this._requestedModel(msg, ['cline']);
+    if (requested) return requested;
     if (channel && this._channelModels && this._channelModels[channel]) {
       return this._channelModels[channel];
     }

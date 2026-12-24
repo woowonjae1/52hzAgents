@@ -825,35 +825,24 @@ class BaseAdapter {
     } catch {}
   }
 
-  _resolveModel(channel, msg) {
-    if (msg) {
-      let explicit = null;
-      if (msg.metadata?.agent_models && typeof msg.metadata.agent_models === 'object') {
-        const models = msg.metadata.agent_models;
-        const nameLower = (this.agentName || '').toLowerCase();
-        const typeLower = (this.agentType || '').toLowerCase();
-        explicit =
-          models[this.agentName] ||
-          models[nameLower] ||
-          (this.agentType && models[this.agentType]) ||
-          (typeLower && models[typeLower]);
-        if (!explicit) {
-          for (const k of Object.keys(models)) {
-            const kLower = k.toLowerCase();
-            if (kLower === nameLower || (typeLower && kLower === typeLower)) {
-              explicit = models[k];
-              break;
-            }
-          }
-        }
+  _requestedModel(msg, aliases = []) {
+    const models = msg?.metadata?.agent_models;
+    if (models && typeof models === 'object') {
+      const keys = msg.metadata.agent_models_scope === 'name'
+        ? [this.agentName]
+        : [this.agentName, this.agentType, ...aliases];
+      for (const key of keys) {
+        if (!key) continue;
+        const match = Object.keys(models).find((name) => name.toLowerCase() === key.toLowerCase());
+        if (match && models[match]) return models[match];
       }
-      explicit =
-        explicit ||
-        msg.metadata?.selected_model ||
-        msg.metadata?.model ||
-        msg.model;
-      if (explicit) return explicit;
     }
+    return msg?.metadata?.selected_model || msg?.metadata?.model || msg?.model;
+  }
+
+  _resolveModel(channel, msg) {
+    const requested = this._requestedModel(msg);
+    if (requested) return requested;
     if (channel && this._channelModels && this._channelModels[channel]) {
       return this._channelModels[channel];
     }

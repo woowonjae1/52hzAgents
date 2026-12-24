@@ -1361,7 +1361,7 @@ export function WorkspaceProvider({
                   hydrateAgentModels(agentName, {
                     options: parseReportedModels(usage.available_models),
                     current: usage.current_model,
-                  });
+                  }, workspaceId);
                 }
                 break;
               }

@@ -255,9 +255,9 @@ export class AgentsApi extends BaseWorkspaceApi {
     };
   }
 
-  async getAgentUsage(agentName: string): Promise<AgentUsage | null> {
+  async getAgentUsage(agentName: string, workspaceId?: string | null): Promise<AgentUsage | null> {
     try {
-      return await this.request<AgentUsage>(`/v1/workspaces/${this.workspaceId}/agents/${encodeURIComponent(agentName)}/usage`);
+      return await this.request<AgentUsage>(`/v1/workspaces/${encodeURIComponent(workspaceId || this.workspaceId)}/agents/${encodeURIComponent(agentName)}/usage`);
     } catch {
       return null;
     }

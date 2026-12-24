@@ -47,6 +47,7 @@ test('OpenCodeAdapter handles both stop and set_model without shadowing', async 
   await adapter._onControlAction('set_model', { model: 'claude-3-7-sonnet' });
   assert.equal(adapter.model, 'anthropic/claude-3-7-sonnet');
   assert.equal(adapter._resolveModel('ch-2'), 'anthropic/claude-3-7-sonnet');
+  assert.equal(adapter._resolveModel('ch-1'), 'openai/gpt-4o');
 
   // Test stop
   let stoppedCalled = false;
@@ -57,6 +58,31 @@ test('OpenCodeAdapter handles both stop and set_model without shadowing', async 
   await adapter._onControlAction('stop', { channel: 'ch-1' });
   assert.equal(stoppedCalled, true);
   assert.equal(adapter._channelProcesses['ch-1'], undefined);
+});
+
+test('OpenCode runs with the model attached to a newly materialized workspace message', async () => {
+  const adapter = Object.create(OpenCodeAdapter.prototype);
+  adapter.agentName = 'opencode-test';
+  adapter.agentType = 'opencode';
+  adapter.flavor = { defaultModel: 'opencode/mimo-v2.6-flash-free', modelEnvVars: [] };
+  adapter._channelModels = {};
+  adapter._modelFromCliConfig = () => '';
+  adapter._autoTitleChannel = async () => {};
+  adapter._log = () => {};
+  adapter.sendStatus = async () => {};
+  adapter.sendResponse = async () => {};
+  adapter._stoppingChannels = new Set();
+  adapter._runOpencode = async (content, channel, model) => {
+    assert.equal(channel, 'new-session');
+    assert.equal(model, 'opencode/deepseek-v4.1-flash-free');
+    return 'ok';
+  };
+  adapter._sendClassifiedError = async () => assert.fail('expected successful execution');
+  await adapter._handleMessage({
+    sessionId: 'new-session', content: 'Review this', senderName: 'user',
+    metadata: { agent_models: { 'opencode-test': 'opencode/deepseek-v4.1-flash-free' } },
+  });
+  assert.equal(adapter._resolveModel('another-session'), 'opencode/mimo-v2.6-flash-free');
 });
 
 test('BaseAdapter _resolveModel supports case-insensitive agent_models in msg.metadata', () => {
@@ -90,6 +116,11 @@ test('BaseAdapter _resolveModel supports case-insensitive agent_models in msg.me
     },
   };
   assert.equal(adapter._resolveModel('ch-1', msg2), 'opencode-model-v2');
+
+  msg2.metadata.agent_models_scope = 'name';
+  assert.equal(adapter._resolveModel('ch-1', msg2), undefined);
+  msg1.metadata.agent_models_scope = 'name';
+  assert.equal(adapter._resolveModel('ch-1', msg1), 'custom-model-v1');
 });
 
 test('AntigravityAdapter _resolveModel handles agy and antigravity aliases case-insensitively', () => {

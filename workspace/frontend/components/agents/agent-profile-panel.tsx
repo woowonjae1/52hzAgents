@@ -34,7 +34,7 @@ function fmtWindow(n?: number | null): string {
 
 export function AgentProfilePanel() {
   const { selectedAgentName, setSelectedAgentName, isMobile, openNewThread } = useLayout();
-  const { agents, refreshWorkspace, refreshAgents, workingAgentNames } = useWorkspace();
+  const { workspaceId, agents, refreshWorkspace, refreshAgents, workingAgentNames } = useWorkspace();
   const { rows: turnRows } = useAgentTurns();
   const { isCopied, copyToClipboard } = useCopyToClipboard();
 
@@ -70,16 +70,16 @@ export function AgentProfilePanel() {
   useEffect(() => {
     if (!agentName || !canConfigure) return;
     let active = true;
-    workspaceApi.getAgentUsage(agentName).then((data) => {
+    workspaceApi.getAgentUsage(agentName, workspaceId).then((data) => {
       if (!active || !data) return;
       setUsage(data);
       hydrateAgentModels(agentName, {
         options: parseReportedModels(data.available_models),
         current: data.current_model,
-      });
+      }, workspaceId);
     }).catch(() => {});
     return () => { active = false; };
-  }, [agentName, canConfigure]);
+  }, [agentName, canConfigure, workspaceId]);
 
   const resolveApproval = useCallback(async (approval: AgentApproval, status: 'approved' | 'rejected') => {
     try {

@@ -40,7 +40,7 @@ func TestAssignmentQueueRetainsScopeUntilFinalReply(t *testing.T) {
 	ws, ch, _ := setupTurnDB(t)
 	record := models.EventRecord{ID: "split", NetworkID: ws.ID, Source: "human:user", Target: "channel/general",
 		Type: "workspace.message.posted", Payload: []byte(`{"content":"full message"}`),
-		Metadata: []byte(`{"task_id":"split","target_agents":["first","second"],"assignments":{"version":1,"context":"Login","items":[{"agent":"first","instruction":"implement"},{"agent":"second","instruction":"check"}]}}`)}
+		Metadata: []byte(`{"task_id":"split","agent_models":{"second":"opencode/deepseek-v4.1-flash-free"},"agent_models_scope":"name","target_agents":["first","second"],"assignments":{"version":1,"context":"Login","items":[{"agent":"first","instruction":"implement"},{"agent":"second","instruction":"check"}]}}`)}
 	if err := db.DB.Create(&record).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -70,6 +70,14 @@ func TestAssignmentQueueRetainsScopeUntilFinalReply(t *testing.T) {
 	var wake models.EventRecord
 	if err := db.DB.Where("network_id = ? AND source = ?", ws.ID, "system:orchestrator").First(&wake).Error; err != nil {
 		t.Fatal(err)
+	}
+	var wakeMetadata map[string]interface{}
+	if err := json.Unmarshal(wake.Metadata, &wakeMetadata); err != nil {
+		t.Fatal(err)
+	}
+	models, _ := wakeMetadata["agent_models"].(map[string]interface{})
+	if wakeMetadata["agent_models_scope"] != "name" || models["second"] != "opencode/deepseek-v4.1-flash-free" {
+		t.Fatal(wakeMetadata)
 	}
 	content := eventResponse(wake)["payload"].(map[string]interface{})["content"].(string)
 	if !strings.Contains(content, "Login\n\ncheck") || strings.Contains(content, "implement") || latestTurn(t, ws.ID, "second").ChannelID != ch.ID {

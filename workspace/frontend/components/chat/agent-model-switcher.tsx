@@ -30,6 +30,7 @@ import {
 
 interface AgentModelSwitcherProps {
   agentName?: string;
+  recipient?: string;
   participants?: string[];
   sessionId?: string | null;
   scope?: 'session' | 'agent';
@@ -85,6 +86,7 @@ export function formatProviderName(cleanP: string): string {
 
 export function AgentModelSwitcher({
   agentName,
+  recipient,
   participants,
   sessionId,
   scope = 'session',
@@ -109,21 +111,28 @@ export function AgentModelSwitcher({
   const sessionScope = scope === 'session' ? sessionId : null;
   const modelFor = React.useCallback((name: string) =>
     localChoices[name] ||
-    (sessionScope ? rememberedModel(sessionScope, name) : undefined) ||
-    rememberedModel(null, name) ||
-    currentModelFor(modelState, name),
-  [localChoices, sessionScope, modelState]);
+    (sessionScope ? rememberedModel(sessionScope, name, workspaceId) : undefined) ||
+    rememberedModel(null, name, workspaceId) ||
+    currentModelFor(modelState, name, workspaceId),
+  [localChoices, sessionScope, modelState, workspaceId]);
 
   const onlineAgents = React.useMemo(() => {
     const participantSet = new Set((participants || []).map(norm));
     return agents.filter((agent) => {
       if (agent.status !== 'online') return false;
       if (scope === 'agent') return norm(agent.agentName) === norm(agentName || '');
-      return participantSet.size === 0 || participantSet.has(norm(agent.agentName));
+      return participantSet.size === 0 || participantSet.has(norm(agent.agentName)) || norm(agent.agentName) === norm(recipient || '');
     });
-  }, [agents, agentName, participants, scope]);
+  }, [agents, agentName, participants, recipient, scope]);
 
-  const leadAgent = onlineAgents.find((agent) => norm(agent.agentName) === norm(agentName || '')) || onlineAgents[0];
+  const leadAgent = onlineAgents.find((agent) => norm(agent.agentName) === norm(recipient || agentName || '')) || onlineAgents[0];
+  React.useEffect(() => {
+    setSelectedAgentName(null);
+    setSearchQuery('');
+    setActiveCategory('all');
+    setCustomModel('');
+    setShowCustom(false);
+  }, [leadAgent?.agentName]);
 
   const anyOnline = onlineAgents.length > 0;
   const offlineHint = 'No agent online — connect one to switch models';
@@ -137,16 +146,15 @@ export function AgentModelSwitcher({
     if (!agentNamesKey) return;
     setRefreshing(true);
     const names = agentNamesKey.split(',');
-    if (workspaceId) workspaceApi.setWorkspaceId(workspaceId);
     try {
       await Promise.all(
         names.map(async (name) => {
           try {
-            const usage = await workspaceApi.getAgentUsage(name);
+            const usage = await workspaceApi.getAgentUsage(name, workspaceId);
             hydrateAgentModels(name, {
               options: parseReportedModels(usage?.available_models),
               current: usage?.current_model,
-            });
+            }, workspaceId);
             setEfforts((previous) => {
               const available = usage?.available_efforts;
               const current = usage?.current_effort;
@@ -202,31 +210,7 @@ export function AgentModelSwitcher({
   }, [agentNamesKey, load, scope]);
 
   const leadName = leadAgent?.agentName || agentName || 'agent';
-  const leadCurrent = modelFor(leadName);
-  const leadModels = modelsFor(modelState, leadName);
-
-  /** What the chip reads when the lead agent has a model. */
-  const leadLabel = React.useMemo(() => {
-    if (!leadCurrent) return 'Default';
-    if (/3\\.5/i.test(leadCurrent) && (norm(leadName) === 'antigravity' || norm(leadName) === 'agy')) {
-      return leadModels[0]?.shortName || leadModels[0]?.name || 'Default';
-    }
-    const match = leadModels.find(
-      (m) => m.id === leadCurrent || m.shortName === leadCurrent,
-    );
-    if (match) return match.shortName;
-    return leadCurrent.includes('/') ? leadCurrent.slice(leadCurrent.indexOf('/') + 1) : leadCurrent;
-  }, [leadCurrent, leadModels, leadName]);
-
-  const othersConfigured = React.useMemo(
-    () =>
-      onlineAgents.filter(
-        (a) => norm(a.agentName) !== norm(leadName) && !!modelFor(a.agentName),
-      ).length,
-    [onlineAgents, leadName, modelFor],
-  );
-
-  // Active agent selected in the left rail of the popover
+  // The chip and the list always describe the same agent.
   const activeAgent = React.useMemo(() => {
     if (selectedAgentName) {
       const match = onlineAgents.find((a) => norm(a.agentName) === norm(selectedAgentName));
@@ -237,9 +221,11 @@ export function AgentModelSwitcher({
 
   const activeAgentName = activeAgent?.agentName || '';
   const activeModels = React.useMemo(() => {
-    return activeAgentName ? modelsFor(modelState, activeAgentName) : [];
-  }, [modelState, activeAgentName]);
+    return activeAgentName ? modelsFor(modelState, activeAgentName, workspaceId) : [];
+  }, [modelState, activeAgentName, workspaceId]);
   const activeCurrentModel = activeAgentName ? modelFor(activeAgentName) : undefined;
+  const activeModelLabel = activeModels.find((model) => model.id === activeCurrentModel)?.shortName
+    || (activeCurrentModel ? activeCurrentModel.replace(/^[^/]+\//, '') : 'Default');
   const activeEffort = efforts[activeAgentName];
   const effortOptions = parseReportedModels(activeEffort?.available_efforts);
 
@@ -340,9 +326,9 @@ export function AgentModelSwitcher({
           ...(sessionScope && { channel: sessionScope }),
         });
       }
-      rememberModel(sessionScope, targetAgentName, modelId);
+      rememberModel(sessionScope, targetAgentName, modelId, workspaceId);
       if (sessionScope) setLocalChoices((previous) => ({ ...previous, [targetAgentName]: modelId }));
-      else setCurrentModel(targetAgentName, modelId);
+      else setCurrentModel(targetAgentName, modelId, workspaceId);
       setShowCustom(false);
       setCustomModel('');
       toast.success(`@${targetAgentName} model set to ${modelName}`);
@@ -368,59 +354,6 @@ export function AgentModelSwitcher({
 
   if (!anyOnline && !agentName) return null;
 
-  const renderAgentButton = (a: (typeof onlineAgents)[number]) => {
-    const isSelected = norm(a.agentName) === norm(activeAgentName);
-    const isLead = norm(a.agentName) === norm(leadName);
-    const currentModel = modelFor(a.agentName);
-    const count = modelsFor(modelState, a.agentName).length;
-
-    const displayModel = currentModel
-      ? (currentModel.includes('/') ? currentModel.slice(currentModel.indexOf('/') + 1) : currentModel)
-      : (count > 0 ? `${count} models` : 'Default');
-
-    return (
-      <button
-        key={a.agentName}
-        type="button"
-        onClick={() => {
-          setSelectedAgentName(a.agentName);
-          setActiveCategory('all');
-          setShowCustom(false);
-          setCustomModel('');
-        }}
-        className={cn(
-          'w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left ui-transition select-none',
-          isSelected
-            ? 'bg-surface3 text-foreground font-medium ring-1 ring-border shadow-xs'
-            : 'text-foreground-muted hover:text-foreground hover:bg-surface2/70',
-        )}
-      >
-        <AgentAvatar
-          name={a.agentName}
-          agentType={a.agentType}
-          size={24}
-          status={a.status}
-          showStatus={true}
-        />
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center justify-between gap-1">
-            <span className="text-xs font-medium truncate">@{a.agentName}</span>
-            {isLead && (
-              <span className="text-3xs px-1 py-0.2 rounded bg-primary/10 text-primary font-bold uppercase shrink-0">
-                lead
-              </span>
-            )}
-          </div>
-          <Hint label={currentModel || 'Default'}>
-            <div className="text-3xs text-muted-foreground/80 truncate mt-0.5" >
-              {displayModel}
-            </div>
-          </Hint>
-        </div>
-      </button>
-    );
-  };
-
   // Progressive disclosure: each piece of the picker appears only when it has
   // something to do. Eight is about what can be scanned without searching.
   const multiAgent = onlineAgents.length > 1;
@@ -429,7 +362,7 @@ export function AgentModelSwitcher({
   return (
     <Popover open={isOpen} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>
-        <Hint label={anyOnline ? `@${leadName}: ${leadLabel}${othersConfigured > 0 ? ` · ${othersConfigured} more agent${othersConfigured > 1 ? 's' : ''} set separately` : ''}` : offlineHint}>
+        <Hint label={anyOnline ? `@${activeAgentName}: ${activeModelLabel}` : offlineHint}>
           <button
             type="button"
             aria-label={anyOnline ? (scope === 'agent' ? 'Change agent default model' : 'Change model for this session') : offlineHint}
@@ -454,10 +387,8 @@ export function AgentModelSwitcher({
             )}
 
           >
-            <span className="truncate max-w-[140px]">{anyOnline ? leadLabel : 'Offline'}</span>
-            {anyOnline && othersConfigured > 0 && (
-              <span className="shrink-0 text-foreground-extra-muted">+{othersConfigured}</span>
-            )}
+            {multiAgent && <span className="max-w-16 truncate text-muted-foreground">@{activeAgentName}</span>}
+            <span className="max-w-[120px] truncate">{anyOnline ? activeModelLabel : 'Offline'}</span>
             <ChevronDown
               className={cn(
                 'size-3 shrink-0',
@@ -468,18 +399,6 @@ export function AgentModelSwitcher({
         </Hint>
       </PopoverTrigger>
 
-      {/*
-        SIZED BY WHAT IT HOLDS.
-
-        This was a fixed 680×480 panel with the same furniture whatever it
-        contained: a title bar (title, subtitle, "N online", a close button a
-        popover does not need), an agent rail, an agent header with a count and
-        a "Current:" chip that restated the checkmark on the selected row, a
-        search field and a row of provider chips — to choose between two models
-        for one agent. Each piece now appears only when there is something for
-        it to do: the rail with more than one agent, search and filters with
-        more models than fit in a glance.
-      */}
       <PopoverContent
         align="start"
         sideOffset={6}
@@ -487,25 +406,13 @@ export function AgentModelSwitcher({
         aria-label={scope === 'agent' ? 'Agent default model' : 'Session models'}
         className={cn(
           'p-0 max-h-[min(480px,85vh)] rounded-lg bg-popover overflow-hidden flex flex-col',
-          multiAgent ? 'w-[min(32rem,calc(100vw-1.5rem))]' : 'w-[min(20rem,calc(100vw-1.5rem))]',
+          'w-[min(22rem,calc(100vw-1.5rem))]',
         )}
       >
-        {/* Master-Detail Body */}
-        <div className="flex-1 flex min-h-0 divide-x divide-border/60">
-          {/* Left Rail: Agent Selector — only when there is a choice to make */}
-          {multiAgent && (
-            <div className="w-28 shrink-0 overflow-y-auto bg-surface2/20 p-1.5 sm:w-[180px] sm:p-2">
-              {onlineAgents.map(renderAgentButton)}
-            </div>
-          )}
-
-          {/* Right Panel: Selected Agent Models */}
+        <div className="flex min-h-0 flex-1">
           <div className="flex-1 flex flex-col min-w-0 bg-popover min-h-0">
             {activeAgent ? (
               <>
-                {/* Whose model this is. The count and the "Current:" chip are
-                    gone — the list is right below, and the selected row has
-                    its own checkmark. */}
                 <div className="px-3 pt-2.5 pb-1 flex items-center justify-between gap-1.5 shrink-0">
                   <div className="flex items-center gap-1.5 min-w-0">
                     <AgentAvatar
@@ -513,9 +420,19 @@ export function AgentModelSwitcher({
                       agentType={activeAgent.agentType}
                       size={16}
                     />
-                    <span className="text-2xs font-medium text-foreground-muted truncate">
+                    {multiAgent ? <select aria-label="Agent for model selection" value={activeAgentName}
+                      onChange={(event) => {
+                        setSelectedAgentName(event.target.value);
+                        setSearchQuery('');
+                        setActiveCategory('all');
+                        setShowCustom(false);
+                        setCustomModel('');
+                      }}
+                      className="min-w-0 rounded-md bg-popover px-1.5 py-1 text-xs font-medium focus-visible:ring-2 focus-visible:ring-ring">
+                      {onlineAgents.map((agent) => <option key={agent.agentName} value={agent.agentName}>@{agent.agentName}</option>)}
+                    </select> : <span className="truncate text-xs font-medium">
                       {scope === 'agent' ? 'Default · ' : 'This session · '}@{activeAgent.agentName}
-                    </span>
+                    </span>}
                   </div>
                   <Hint label="Refresh live models from upstream agent">
                     <button
@@ -552,7 +469,8 @@ export function AgentModelSwitcher({
                     <Search className="size-3.5 absolute left-2.5 text-muted-foreground/70 pointer-events-none" />
                     <input
                       type="text"
-                      placeholder={`Filter models for @${activeAgent.agentName}... (e.g. free, claude)`}
+                      aria-label="Filter models"
+                      placeholder="Filter models…"
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       className="w-full pl-8 pr-7 py-1.5 text-[13px] bg-background rounded-md border border-input focus:outline-none focus:ring-1 focus:ring-ring text-foreground placeholder:text-muted-foreground/60"

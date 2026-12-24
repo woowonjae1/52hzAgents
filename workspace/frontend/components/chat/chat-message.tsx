@@ -508,7 +508,12 @@ export const ChatMessage = memo(function ChatMessage({
             <div className="my-2 p-3.5 rounded-xl border border-destructive/25 bg-destructive/5 dark:bg-destructive/10 text-foreground flex items-start gap-3 select-text selectable">
               <AlertCircle className="size-4 text-destructive shrink-0 mt-0.5" />
               <div className="flex-1 min-w-0 space-y-1">
-                <p className="text-xs font-semibold text-destructive">Interrupted, or an auth problem</p>
+                <p className="text-xs font-semibold text-destructive">
+                  {message.metadata.error_category === 'provider_server_error' ? 'Model service error'
+                    : message.metadata.error_category === 'auth_failed' ? 'Authentication failed'
+                    : message.metadata.error_category === 'model_not_found' ? 'Model unavailable'
+                    : 'Execution interrupted'}
+                </p>
                 <div className="text-xs text-muted-foreground whitespace-pre-wrap leading-relaxed select-text selectable">
                   {cleanContent}
                 </div>

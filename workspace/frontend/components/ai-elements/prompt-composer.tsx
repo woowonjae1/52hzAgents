@@ -1032,7 +1032,9 @@ export function PromptComposer({
                 </Button>
               )}
               {onlineAgents.length > 0 && <AgentModelSwitcher
+                key={sessionKey || workspaceId || 'composer'}
                 agentName={masterAgentName}
+                recipient={extractMentionSegments(message, agents)[0]?.agent}
                 participants={session?.participants}
                 sessionId={session?.sessionId}
               />}

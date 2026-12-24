@@ -234,36 +234,8 @@ class AntigravityAdapter extends BaseAdapter {
   }
 
   _resolveModel(channel, msg) {
-    if (msg) {
-      let explicit = null;
-      if (msg.metadata?.agent_models && typeof msg.metadata.agent_models === 'object') {
-        const models = msg.metadata.agent_models;
-        const nameLower = (this.agentName || '').toLowerCase();
-        const typeLower = (this.agentType || '').toLowerCase();
-        explicit =
-          models[this.agentName] ||
-          models[nameLower] ||
-          (this.agentType && models[this.agentType]) ||
-          (typeLower && models[typeLower]) ||
-          models.antigravity ||
-          models.agy;
-        if (!explicit) {
-          for (const k of Object.keys(models)) {
-            const kLower = k.toLowerCase();
-            if (kLower === nameLower || (typeLower && kLower === typeLower) || kLower === 'antigravity' || kLower === 'agy') {
-              explicit = models[k];
-              break;
-            }
-          }
-        }
-      }
-      explicit =
-        explicit ||
-        msg.metadata?.selected_model ||
-        msg.metadata?.model ||
-        msg.model;
-      if (explicit) return explicit;
-    }
+    const requested = this._requestedModel(msg, ['antigravity', 'agy']);
+    if (requested) return requested;
     if (channel && this._channelModels && this._channelModels[channel]) {
       const m = this._channelModels[channel];
       if (!/gemini\s*3\.5/i.test(m)) return m;

@@ -690,7 +690,7 @@ func drainDirQueue(workspaceID, dir string) {
 						var original map[string]interface{}
 						_ = json.Unmarshal(triggerEvent.Metadata, &original)
 						scopeAssignment(origPayload, original, queued.AgentName)
-						for _, key := range []string{"agent_models", "agent_mode", "assignment_agent", "assignment_retry_of", "handoff_source"} {
+						for _, key := range []string{"agent_models", "agent_models_scope", "agent_mode", "assignment_agent", "assignment_retry_of", "handoff_source"} {
 							if value, ok := original[key]; ok {
 								metadata[key] = value
 							}

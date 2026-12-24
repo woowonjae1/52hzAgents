@@ -57,7 +57,7 @@ const FLAVORS = {
     // outage) is written here and NOT to stdout, so this is the only place the
     // real reason exists when the CLI hangs instead of exiting.
     stateDir: path.join(os.homedir(), '.local', 'share', 'opencode'),
-    defaultModel: 'opencode/mimo-v2.5-free',
+    defaultModel: 'opencode/mimo-v2.6-flash-free',
   },
   kilocode: {
     id: 'kilocode',
@@ -241,7 +241,6 @@ class OpenCodeAdapter extends BaseAdapter {
       if (channel) {
         this._channelModels[channel] = targetModel;
       } else {
-        for (const c of Object.keys(this._channelModels)) this._channelModels[c] = targetModel;
         this._channelModels['*'] = targetModel;
         this.model = targetModel;
       }
@@ -376,8 +375,9 @@ class OpenCodeAdapter extends BaseAdapter {
     await this._autoTitleChannel(msgChannel, content);
     await this.sendStatus(msgChannel, 'thinking...');
 
+    const model = this._resolveModel(msgChannel, msg);
     try {
-      const responseText = await this._runOpencode(content, msgChannel);
+      const responseText = await this._runOpencode(content, msgChannel, model);
 
       if (this._stoppingChannels.has(msgChannel)) {
         this._stoppingChannels.delete(msgChannel);
@@ -399,7 +399,7 @@ class OpenCodeAdapter extends BaseAdapter {
       const category = (e && e.category) ? e.category : this._classifyErrno(e);
       const diagnostic = OpenCodeAdapter._redact((e && (e.diagnostic || e.message)) || '');
       this._log(`OpenCode failure [${category}] in ${msgChannel}: ${diagnostic.slice(0, 300)}`);
-      await this._sendClassifiedError(msgChannel, category, e && e.detail);
+      await this._sendClassifiedError(msgChannel, category, e && e.detail, model);
     }
   }
 
@@ -813,7 +813,9 @@ class OpenCodeAdapter extends BaseAdapter {
    * is passed only because a headless run cannot complete the CLI's own
    * interactive picker.
    */
-  _resolveModel(channel) {
+  _resolveModel(channel, msg) {
+    const requested = this._requestedModel(msg);
+    if (requested) return requested;
     const override = (channel && this._channelModels[channel]) || this._channelModels['*'];
     if (override) return override;
 
@@ -946,8 +948,6 @@ class OpenCodeAdapter extends BaseAdapter {
             label: slash > 0 ? currentId.slice(slash + 1) : currentId,
           }];
         }
-      } else if (currentId && !models.some((m) => m.id.toLowerCase() === currentId.toLowerCase())) {
-        currentId = models[0].id;
       }
       await this.client.reportAgentUsage(
         this.workspaceId,
@@ -995,14 +995,20 @@ class OpenCodeAdapter extends BaseAdapter {
     });
   }
 
-  _runOpencode(content, msgChannel) {
+  async _runOpencode(content, msgChannel, model = this._resolveModel(msgChannel)) {
+    if (this.flavor.id === 'opencode' && model === 'opencode/mimo-v2.5-free') {
+      const models = await this._listModels();
+      if (models.length > 0 && !models.some((option) => option.id === model)) {
+        throw this._failure('model_not_found', `Model unavailable: ${model}`, `Choose an available OpenCode model for this session: ${model} is no longer in the local catalog.`);
+      }
+    }
     // Preflight BEFORE spawning: bail out with a structured, actionable error
     // instead of launching a child that will hang for 5 minutes or exit 1 with
     // an opaque message. Stubbing _runOpencode in tests bypasses this, exactly
     // like the real send path bypasses spawn when preflight fails.
-    const pf = this._preflight(msgChannel);
+    const pf = this._preflight(msgChannel, model);
     if (!pf.ok) {
-      return Promise.reject(this._failure(pf.category, pf.diagnostic, pf.detail));
+      throw this._failure(pf.category, pf.diagnostic, pf.detail);
     }
 
     const binary = this._opencodeBinary;
@@ -1010,7 +1016,6 @@ class OpenCodeAdapter extends BaseAdapter {
 
     // Preflight guarantees a resolvable model; pin it explicitly — without it
     // opencode hangs waiting for interactive provider/model selection.
-    const model = this._resolveModel(msgChannel);
     cmd.push('--model', model);
 
     const sessionId = this._channelSessions[msgChannel];
@@ -1184,7 +1189,7 @@ class OpenCodeAdapter extends BaseAdapter {
    * problems (no binary, unsupported version, no model, no credential at all,
    * unusable cwd) and lets anything ambiguous through to a real run.
    */
-  _preflight(channel) {
+  _preflight(channel, model = this._resolveModel(channel)) {
     const binary = this._opencodeBinary || this._findOpencodeBinary();
     if (binary) this._opencodeBinary = binary;
     if (!binary) return { ok: false, category: 'cli_not_found' };
@@ -1215,7 +1220,6 @@ class OpenCodeAdapter extends BaseAdapter {
     // 'unknown' (unparseable version string) still runs —never block on a
     // failure to read a version number.
 
-    const model = this._resolveModel(channel);
     if (!model) return { ok: false, category: 'model_missing' };
 
     const isFree =
@@ -1331,10 +1335,11 @@ class OpenCodeAdapter extends BaseAdapter {
    * Post a user-visible, de-identified, actionable error that is clearly NOT a
    * normal reply. Carries `error_category` in metadata so the UI can route it.
    */
-  async _sendClassifiedError(channel, category, detail) {
+  async _sendClassifiedError(channel, category, detail, model) {
     const base = this._messages[category] || this._messages.unknown_error;
     const safe = detail ? OpenCodeAdapter._redact(detail).trim() : '';
-    const body = safe ? `${base}\n\n> ${safe}` : base;
+    const modelLabel = model ? `\n\nModel: ${OpenCodeAdapter._redact(model)}` : '';
+    const body = `${base}${modelLabel}${safe ? `\n\n> ${safe}` : ''}`;
     const content = `⚠️ **OpenCode couldn't run** — ${body}`;
     this._noteTurnError(channel, body);
     this._markTurnFailed(channel);
@@ -1401,10 +1406,8 @@ class OpenCodeAdapter extends BaseAdapter {
       const data = (c.data && typeof c.data === 'object') ? c.data : {};
       const message = pick(c.message, c.error, c.detail, c.reason, data.message);
       const name = pick(c.name, c.type);
-      const statusRaw = c.status != null ? c.status
-        : (c.statusCode != null ? c.statusCode
-          : (data.status != null ? data.status
-            : (typeof c.code === 'number' ? c.code : null)));
+      const statusRaw = c.status ?? c.statusCode ?? data.statusCode ?? data.status
+        ?? (typeof c.code === 'number' ? c.code : null);
       if (message || name || statusRaw != null) {
         return {
           message: String(message || ''),
