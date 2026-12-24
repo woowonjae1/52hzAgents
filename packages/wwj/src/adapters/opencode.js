@@ -45,13 +45,10 @@ const FLAVORS = {
     // Ordered: the first name that resolves wins.
     binaryCandidates: ['opencode'],
     packageName: 'opencode-ai',
-    // `run` is verified against 1.18.23 on 2026-08-26: the emitted stream
-    // (`step_start` / `text` / `step_finish`, part carried at the TOP level
-    // rather than under `properties`) was captured and replayed through
-    // _extractTextFromEvent, which assembled the reply correctly.
-    pinnedVersion: '1.18.23',
+    // Verified 1.19.3 on Windows through WWJ with file reads and a final reply.
+    pinnedVersion: '1.19.3',
     minVersion: '1.17.0',
-    testedMaxVersion: '1.18.23',
+    testedMaxVersion: '1.19.3',
     configDir: path.join(os.homedir(), '.config', 'opencode'),
     // Where the CLI keeps the model the *user* chose. Read-only to us.
     configFiles: ['opencode.jsonc', 'opencode.json', 'config.json'],
